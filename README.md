@@ -19,6 +19,8 @@ older Python and it will tell you so plainly instead of failing on an import.
 
 ## Folder: [profiles](profiles)
 
+The sample SCDIF dataset I received didn't conform to the public SCDIF specifications - see the next section for the spec. I've also come across versions of the SCDIF specifications with minor differences. To acount for this this code supports **profiles**. The SCDIF specification version 4 dated 11/1/2016 is implimented in profile j10-v4.toml. The code assumes it to be the default profiles. You can implement modifications by creating dialect profiles that the code overlays on top of j10-v4.toml.
+
 A profile describes one dialect of SCDIF: its record types, the ordered fields of each, and what every field means. Every field declares a **role** — `pk`, `ref`, `staff`, `code`, `path`, `date`, `enum`, `flag`, `text`… — so rules are expressed as "the field named *Household ID*" rather than "field 18 of 2A". Insert or remove a column and nothing else has to change.
 
 | File | What it is |
