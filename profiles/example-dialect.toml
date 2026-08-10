@@ -1,0 +1,129 @@
+# Copyright (c) 2026 Vikram Kulkarni
+#
+# A worked example of a vendor dialect. Everything in it is INVENTED — it
+# describes no real export. It exists so you can see every overlay operation in
+# one place before writing a profile for a system you have actually been handed.
+#
+# Real exports differ from the published standard more often than not. A vendor
+# adds a column its product needs, never implements one it does not, reuses a
+# status value with a local meaning, or ships an extra lookup type. An overlay
+# records those differences in one file instead of scattering special cases
+# through the generator, the validator and the documentation.
+#
+# Try it:
+#     python3 profiles/check_profile.py profiles/example-dialect.toml
+#     python3 synthetic_data/generate.py 200 --profile example-dialect
+#     python3 profiles/build_skill.py --profile example-dialect --out /tmp/skill
+#
+# The last one generates a field reference for this dialect, so whoever has to
+# read the data gets documentation that matches what they will actually receive.
+
+extends = "j10-v4"
+
+name         = "example-dialect"
+title        = "SCDIF — illustrative vendor dialect (invented, not a real export)"
+spec_version = "example"
+illustrative = true   # describes no real export; the sample-data gate skips it
+source       = "invented for documentation purposes"
+
+# ---------------------------------------------------------------------------
+# ADD a field
+#
+# Anchored by name, not by number: `after = "Text"` keeps working if the
+# standard ever inserts a field earlier in the record. Use `before` or
+# `at = N` (1-based) if you need them instead.
+# ---------------------------------------------------------------------------
+
+[[record.1F.add_field]]
+name  = "File Name"
+after = "Text"
+role  = "text"
+# `sample` gives the generator realistic values. Without it a text field still
+# generates, just as "File Name 0001".
+sample = ["scan001.pdf", "letter.docx", "casefile.tif"]
+
+# ---------------------------------------------------------------------------
+# REMOVE a field, everywhere it occurs
+#
+# This vendor never populates the fourth address line, so it ships three.
+# `from = "*"` catches every record that has the field — here 1B, 7A and 7I —
+# which beats remembering all three. Use `from = ["1B"]` to be selective.
+#
+# Removal is checked: dropping a field that something else references (a ref
+# target, a discriminator, a constraint member) is refused at load time rather
+# than producing a schema that quietly does not hold together.
+# ---------------------------------------------------------------------------
+
+[[remove_field]]
+name = "Address line 4"
+from = "*"
+
+# ---------------------------------------------------------------------------
+# CHANGE a field in place
+#
+# This vendor uses a fixed, documented status list rather than the open one the
+# standard allows, so the validator can treat an unexpected value as an error
+# instead of merely noting it.
+# ---------------------------------------------------------------------------
+
+[[record.3A.override_field]]
+name   = "Status*"
+role   = "enum"
+closed = true
+values = ["OPEN", "PENDING", "REFERRED", "CLOSED"]
+
+# ---------------------------------------------------------------------------
+# ADD a whole record type
+#
+# Declare `parent` and `per_parent` and the generator will populate it — no
+# generator code required. Every field needs a role; that is what lets the
+# validator check referential integrity and the skill builder document it.
+# ---------------------------------------------------------------------------
+
+[record.1Z]
+new        = true
+title      = "Constituent Contact Preferences"
+parent     = "1A"
+per_parent = "0..1"
+fields = [
+  { name = "Record Type", role = "literal", value = "1Z" },
+  { name = "Person ID", role = "ref", to = "1A.Person ID" },
+  { name = "Preferred Channel", role = "enum", closed = true, values = ["MAIL", "EMAIL", "PHONE", "NONE"] },
+  { name = "Preferred Language", role = "enum", closed = false, values = ["English", "Spanish", "Vietnamese"] },
+  { name = "Contact Window", role = "text", sample = ["Weekdays 9-5", "Evenings only", "Any time"] },
+  { name = "Do Not Contact Flag", role = "flag" },
+  { name = "Updated Date", role = "date" },
+  { name = "User ID", role = "staff" },
+]
+
+# ---------------------------------------------------------------------------
+# EXTEND the code table
+#
+# Any code type the vendor uses beyond the standard six. Declaring it here
+# stops the validator reporting every code of that type as unresolved.
+# ---------------------------------------------------------------------------
+
+[code_types]
+add = ["LOCAL"]
+
+# ---------------------------------------------------------------------------
+# Prose for the generated skill
+#
+# Keys are field names, so a description survives a field moving position.
+# Underscore keys carry record-level text.
+# ---------------------------------------------------------------------------
+
+[desc.1F]
+"File Name" = "User-readable file name, as distinct from the path-qualified Document Name."
+
+[desc.1Z]
+_mult = "at most one per person"
+_desc = "How this constituent prefers to be contacted. Invented for the example dialect."
+"Record Type" = "<code>1Z</code>"
+"Person ID" = "Must match the associated 1A."
+"Preferred Channel" = "The channel to use. <code>NONE</code> means do not initiate contact."
+"Preferred Language" = "Language for outgoing correspondence."
+"Contact Window" = "Free text describing when the constituent prefers to be reached."
+"Do Not Contact Flag" = "\"Y\" to suppress all outgoing contact regardless of channel."
+"Updated Date" = "<code>YYYYMMDD</code>."
+"User ID" = "Staffer who last updated the preferences. <strong>Must have a matching 8A</strong> staff record."

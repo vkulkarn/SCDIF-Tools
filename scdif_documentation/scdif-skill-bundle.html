@@ -56,8 +56,8 @@ td code,th code{font-size:12.5px}
 <ul><li><strong>1st character = the category digit</strong> (1, 2, 3, 5, 6, 7, or 8).</li><li><strong>2nd character = a letter</strong> identifying the specific record within that category (A, B, C, …).</li></ul>
 <p>So <code>1A</code> = Person Name, <code>1B</code> = Person Address, <code>2A</code> = Communication, <code>3A</code> = Workflow, <code>3L</code> = Additional Workflow Data, <code>6A</code> = Form Letter/Document Library item, <code>7H</code> = Recurring Series Definition, <code>8A</code> = Code Table entry.</p>
 <p>A single real-world entity is assembled from <strong>many records</strong>: e.g. one person is a <code>1A</code> plus its <code>1B</code>/<code>1C</code>/<code>1D</code>/<code>1E</code>/<code>1F</code>/<code>1G</code>/<code>1H</code> records, all tied together by a shared <strong>Person ID</strong>. Understanding SCDIF is mostly understanding <strong>which IDs link which records</strong> — see <code>reference/relationships.md</code>.</p>
-<h2>The 4 things you must keep in mind</h2>
-<ol><li><strong>IDs link everything.</strong> Person ID, Communication ID, Workflow ID, Household ID, Document ID, Event ID, and Recurrence ID are foreign keys that stitch records together. Many fields are explicitly <em>required to match</em> an ID in another record, or are NULL under stated conditions.</li><li><strong>The 8A code table is the hub.</strong> Almost every code or staff "User ID" used anywhere must have a corresponding <code>8A</code> record that defines it.</li><li><strong>Fixed value sets matter.</strong> Type and status fields draw from documented value lists; status values in particular carry a "Closed Flag" meaning (whether the office considers the work done).</li><li><strong>Universal formats.</strong> Dates are <code>YYYYMMDD</code>; times are <code>HH:MM:SS</code>; empty fields mean NULL/"not provided".</li></ol>
+<h2>The 5 things you must keep in mind</h2>
+<ol><li><strong>IDs link everything.</strong> Person ID, Communication ID, Workflow ID, Household ID, Document ID, Event ID, and Recurrence ID are foreign keys that stitch records together. Many fields are explicitly <em>required to match</em> an ID in another record, or are NULL under stated conditions.</li><li><strong>The 8A code table is the hub.</strong> Almost every code or staff "User ID" used anywhere must have a corresponding <code>8A</code> record that defines it.</li><li><strong>Fixed value sets matter.</strong> Type and status fields draw from documented value lists; status values in particular carry a "Closed Flag" meaning (whether the office considers the work done).</li><li><strong>Universal formats.</strong> Dates are <code>YYYYMMDD</code>; times are <code>HH:MM:SS</code>; empty fields mean NULL/"not provided".</li><li><strong>The character encoding is not 7-bit, and is not declared in the data.</strong> Older revisions of the format called records "variable length <strong>ASCII</strong>"; the published spec calls for "<strong>8-bit character encoding that preserves accented characters</strong>" — because a constituent may be named <em>Núñez</em> or <em>Lindström</em>. The spec never names an encoding and there is no field in which a producer could state one, so it must be established out of band and applies to the <strong>whole dataset</strong>, not file by file. Assume <code>cp1252</code> unless told otherwise; never assume <code>ISO-8859-1</code>, which accepts any byte and so hides corruption. See <code>reference/serialization.md</code>.</li></ol>
 <h2>Reference files (read these for detail)</h2>
 <table>
 <thead>
@@ -69,14 +69,18 @@ td code,th code{font-size:12.5px}
 <tr><td><code>reference/relationships.md</code></td><td>The entity-relationship model: which IDs link which records, referential-integrity rules, NULL conditions, the 8A hub, and a category-by-category map.</td></tr>
 <tr><td><code>reference/examples.md</code></td><td>Worked walkthroughs (grounded in real sample data) tracing how a constituent's records interconnect.</td></tr>
 <tr><td><code>reference/additional-requirements.md</code></td><td>The cross-cutting rules: date/time formats, type-code extensibility, Text-field constraints, custom/user-defined fields, <strong>3L Additional Workflow Data</strong> (with Boy Scout / Case / Outreach examples), archiving customizations.</td></tr>
-<tr><td><code>reference/serialization.md</code></td><td>A conceptual note on how records are laid out as text (TAB-delimited lines, pipe-substituted newlines, empty=NULL). Logical-level only — not a parsing guide.</td></tr>
+<tr><td><code>reference/profile-notes.md</code></td><td>Which <strong>dialect</strong> this skill describes, its serialization settings, and how the known vendor dialects differ from the published standard — extra record types, added and removed fields, extra code types. Read this before assuming an export matches the standard exactly.</td></tr>
+<tr><td><code>reference/serialization.md</code></td><td>A conceptual note on how records are laid out as text (TAB-delimited lines, pipe-substituted newlines, empty=NULL) and on <strong>character encoding</strong> — the ASCII→8-bit change, why <code>cp1252</code> is the safe assumption, and UTF-8's trade-offs. Logical-level only — not a parsing guide.</td></tr>
 </tbody>
 </table>
 <h2>Scope note</h2>
 <p>This skill teaches <strong>the data</strong> — the logical model defined in Attachment J-10. It is <em>not</em> a guide to a specific physical file set: it does not enumerate the <code>.dat</code> files of any particular export or explain how to parse them beyond the conceptual note in <code>reference/serialization.md</code>.</p>
 <hr>
+<!-- GENERATED by tools/build_skill.py from profiles/j10-v4.toml — do not edit by hand.
+<p>Field names and roles come from the profile's record definitions; the prose comes from its [desc.*] tables. Edit the profile, then re-run the builder. --&gt;</p>
 <h1>SCDIF Record Types — Field Reference</h1>
 <p>Every record begins with field 1, the <strong>Record Type</strong> (e.g. <code>1A</code>). Fields are numbered in order. "Mult." notes how many of this record may exist per parent entity. Unless stated, an empty field means NULL / not provided. Dates are <code>YYYYMMDD</code>; times are <code>HH:MM:SS</code>. For the fixed value sets referenced below, see <code>enumerations.md</code>; for how the IDs link, see <code>relationships.md</code>.</p>
+<p>This reference describes the <strong>j10-v4</strong> profile (Version 4 11/1/2016). Vendors deviate from it; see <code>profile-notes.md</code>.</p>
 <hr>
 <h2>Category 1 — Person Data</h2>
 <p>A person (or organization) is a <code>1A</code> record plus any number of related 1x records, all sharing the same <strong>Person ID</strong>.</p>
@@ -118,7 +122,10 @@ td code,th code{font-size:12.5px}
 <tr><td>6</td><td>Default Address Flag</td><td>"Y" if this is the person's default mailing address.</td></tr>
 <tr><td>7</td><td>Title</td><td>Title tied to an org/business address, e.g. "CEO".</td></tr>
 <tr><td>8</td><td>Organization Name</td><td>Org/business name when a person's business address.</td></tr>
-<tr><td>9–12</td><td>Address line 1–4</td><td>Street address lines.</td></tr>
+<tr><td>9</td><td>Address line 1</td><td>Street address. Lines 1–4 are used as needed.</td></tr>
+<tr><td>10</td><td>Address line 2</td><td>Continuation of the street address.</td></tr>
+<tr><td>11</td><td>Address line 3</td><td>Continuation of the street address.</td></tr>
+<tr><td>12</td><td>Address line 4</td><td>Continuation of the street address.</td></tr>
 <tr><td>13</td><td>City</td><td></td></tr>
 <tr><td>14</td><td>State Code</td><td>2-letter, e.g. "VA", "DC", "MD".</td></tr>
 <tr><td>15</td><td>Zip Code</td><td><code>XXXXX-XXXX</code> (9-digit) or <code>XXXXX</code> (5-digit); for international, the country's zip.</td></tr>
@@ -166,8 +173,8 @@ td code,th code{font-size:12.5px}
 <tbody>
 <tr><td>1</td><td>Record Type</td><td><code>1E</code></td></tr>
 <tr><td>2</td><td>Person ID</td><td>Must match the associated 1A.</td></tr>
-<tr><td>3</td><td>Person Phone or Email Type</td><td>Type code — see <strong>Person Phone/Email Type Values</strong>. May repeat.</td></tr>
-<tr><td>4</td><td>Phone Number, Email, or URL</td><td>The value.</td></tr>
+<tr><td>3</td><td>Person Phone or email Type</td><td>Type code — see <strong>Person Phone/Email Type Values</strong>. May repeat.</td></tr>
+<tr><td>4</td><td>Phone Number, Email , or URL</td><td>The value.</td></tr>
 <tr><td>5</td><td>Primary Flag</td><td>"Y" if primary for this type.</td></tr>
 <tr><td>6</td><td>Invalid Flag</td><td>"Y" if marked invalid/undeliverable.</td></tr>
 </tbody>
@@ -185,54 +192,8 @@ td code,th code{font-size:12.5px}
 <tr><td>5</td><td>User ID</td><td>Staffer who attached it. <strong>Must have a matching 8A</strong> staff record.</td></tr>
 <tr><td>6</td><td>Attached Date</td><td><code>YYYYMMDD</code>.</td></tr>
 <tr><td>7</td><td>Text</td><td>Comments/notes about the attachment.</td></tr>
-<tr><td>8</td><td>File name</td><td>User-readable file name.</td></tr>
 </tbody>
 </table>
-<h3>1G — People Demographics  <em>(per constituent)</em></h3>
-<table>
-<thead>
-<tr><th>#</th><th>Field</th><th>Meaning</th></tr>
-</thead>
-<tbody>
-<tr><td>1</td><td>Record Type</td><td><code>1G</code></td></tr>
-<tr><td>2</td><td>Constituent ID</td><td>Should match the associated 1A's Person ID.</td></tr>
-<tr><td>3</td><td>Provider</td><td>The data provider.</td></tr>
-<tr><td>4</td><td>Provider ID</td><td>Unique ID from the data provider.</td></tr>
-<tr><td>5</td><td>Voter ID</td><td>State Voter ID.</td></tr>
-<tr><td>6</td><td>Last Updated</td><td>Date record last updated.</td></tr>
-<tr><td>7</td><td>Regis Date</td><td>Voter registration date.</td></tr>
-<tr><td>8</td><td>Absentee Voter</td><td>"Y" if absentee voter.</td></tr>
-<tr><td>9</td><td>Marital Status</td><td>Single / Non-Tradit / Married.</td></tr>
-<tr><td>10</td><td>Have Child</td><td>Y/N.</td></tr>
-<tr><td>11</td><td>Home Owner</td><td>Y/N.</td></tr>
-<tr><td>12</td><td>Business Owner</td><td>Y/N.</td></tr>
-<tr><td>13</td><td>Race</td><td></td></tr>
-<tr><td>14</td><td>Ethnicity</td><td></td></tr>
-<tr><td>15</td><td>Language</td><td>Primary language spoken.</td></tr>
-<tr><td>16</td><td>Education</td><td>Number of years of education.</td></tr>
-<tr><td>17</td><td>School Dist</td><td></td></tr>
-<tr><td>18</td><td>State House Dist</td><td></td></tr>
-<tr><td>19</td><td>State Senate Dist</td><td></td></tr>
-<tr><td>20</td><td>Ward</td><td></td></tr>
-<tr><td>21</td><td>Township</td><td></td></tr>
-<tr><td>22</td><td>Borough</td><td></td></tr>
-<tr><td>23</td><td>Precinct</td><td></td></tr>
-<tr><td>24</td><td>Birthyear</td><td></td></tr>
-</tbody>
-</table>
-<h3>1H — People Vote History  <em>(multiple per constituent)</em></h3>
-<table>
-<thead>
-<tr><th>#</th><th>Field</th><th>Meaning</th></tr>
-</thead>
-<tbody>
-<tr><td>1</td><td>Record Type</td><td><code>1H</code></td></tr>
-<tr><td>2</td><td>Constituent ID</td><td>Should match the associated 1A.</td></tr>
-<tr><td>3</td><td>Election Year</td><td>Year the constituent voted.</td></tr>
-<tr><td>4</td><td>Election Type</td><td>P, G, or PP.</td></tr>
-</tbody>
-</table>
-<hr>
 <h2>Category 2 — Communication Data</h2>
 <p>A communication is any contact between a person and the office (a constituent's phone call, an outgoing mailing, etc.). Workflow "action history" is <strong>not</strong> here — that lives in <code>3D</code>.</p>
 <h3>2A — Communication Data  <em>(multiple per person)</em></h3>
@@ -261,7 +222,6 @@ td code,th code{font-size:12.5px}
 <tr><td>18</td><td>Household ID</td><td>The 5A household; <strong>must have a matching 5A</strong>.</td></tr>
 <tr><td>19</td><td>Group Name</td><td>The group/batch this communication is part of.</td></tr>
 <tr><td>20</td><td>Salutation</td><td>Salutation used.</td></tr>
-<tr><td>21</td><td>Subject - Undocumented</td><td>Subject/description of the communication.</td></tr>
 </tbody>
 </table>
 <h3>2B — Communication Codes  <em>(multiple per communication)</em></h3>
@@ -278,6 +238,10 @@ td code,th code{font-size:12.5px}
 </tbody>
 </table>
 <h3>2C — Communication Documents  <em>(multiple per communication)</em></h3>
+<blockquote><p><strong>Observed deviation:</strong> in some exports, an <em>incoming</em> document's file name</p></blockquote>
+<blockquote><p>appears in field 7 (File Location) with field 8 (File Name) omitted/trimmed,</p></blockquote>
+<blockquote><p>rather than in field 8 as documented. When reading <code>2C</code>, allow for the file</p></blockquote>
+<blockquote><p>name to surface in either field 7 or field 8.</p></blockquote>
 <table>
 <thead>
 <tr><th>#</th><th>Field</th><th>Meaning</th></tr>
@@ -290,10 +254,8 @@ td code,th code{font-size:12.5px}
 <tr><td>5</td><td>Communication Document Name</td><td>Path-qualified file name; NULL if the doc is in the library (then use field 6).</td></tr>
 <tr><td>6</td><td>Communication Document ID</td><td>Matches a 6A Document ID; NULL if not in the library (then use field 5).</td></tr>
 <tr><td>7</td><td>File Location</td><td>Physical hardcopy location (e.g. file-cabinet location of the original).</td></tr>
-<tr><td>8</td><td>File Name</td><td>User-readable file name.</td></tr>
 </tbody>
 </table>
-<blockquote><p><strong>Observed deviation:</strong> in some exports, an <em>incoming</em> document's file name appears in field 7 (File Location) with field 8 (File Name) omitted/trimmed, rather than in field 8 as documented. When reading <code>2C</code>, allow for the file name to surface in either field 7 or field 8.</p></blockquote>
 <h3>2D — Communication Text (Comments or Notes)  <em>(multiple per communication)</em></h3>
 <table>
 <thead>
@@ -324,7 +286,6 @@ td code,th code{font-size:12.5px}
 <tr><td>5</td><td>Fill-in Data</td><td>Text inserted in place of the fill-in field.</td></tr>
 </tbody>
 </table>
-<hr>
 <h2>Category 3 — Workflow Data</h2>
 <p>Office business processes not defined elsewhere: casework (constituent requests for help with a federal agency), flag requests, tour requests, etc. (There is no <code>3C</code>.)</p>
 <h3>3A — Workflow Data  <em>(multiple per person)</em></h3>
@@ -358,7 +319,7 @@ td code,th code{font-size:12.5px}
 <tr><td>4</td><td>Workflow Code</td><td>e.g. "VET", "SOCSEC", "RAILROAD RETIREMENT", "IMMIGRATION". <strong>Must have a matching 8A</strong>.</td></tr>
 </tbody>
 </table>
-<h3>3D — Workflow Text (Comments/Notes) / Action Histories  <em>(multiple per workflow)</em></h3>
+<h3>3D — Workflow Text (Comments or Notes)/Action Histories  <em>(multiple per workflow)</em></h3>
 <table>
 <thead>
 <tr><th>#</th><th>Field</th><th>Meaning</th></tr>
@@ -384,7 +345,6 @@ td code,th code{font-size:12.5px}
 <tr><td>2</td><td>Person ID</td><td>The person the workflow is about; matches 3A. NULL if none.</td></tr>
 <tr><td>3</td><td>Workflow ID</td><td>Matches the associated 3A.</td></tr>
 <tr><td>4</td><td>Party ID</td><td>Person ID of a party (incl. agencies) interested in the workflow. <strong>Must have a matching 1A</strong>.</td></tr>
-<tr><td>5</td><td>Role</td><td>Function/role the party/person serves in the workflow.</td></tr>
 </tbody>
 </table>
 <h3>3F — Workflow Attachments  <em>(multiple per workflow)</em></h3>
@@ -401,21 +361,6 @@ td code,th code{font-size:12.5px}
 <tr><td>6</td><td>User ID</td><td>Staffer who attached it. <strong>8A</strong> staff record.</td></tr>
 <tr><td>7</td><td>Attached Date</td><td><code>YYYYMMDD</code>.</td></tr>
 <tr><td>8</td><td>Text</td><td>Comments/notes about the attachment.</td></tr>
-<tr><td>9</td><td>File Name</td><td>User-readable file name.</td></tr>
-</tbody>
-</table>
-<h3>3G — Casework Relationship  <em>(multiple per case)</em></h3>
-<p>Links one casework record to another (parent/child cases).</p>
-<table>
-<thead>
-<tr><th>#</th><th>Field</th><th>Meaning</th></tr>
-</thead>
-<tbody>
-<tr><td>1</td><td>Record Type</td><td><code>3G</code></td></tr>
-<tr><td>2</td><td>Constituent ID</td><td>The constituent the case was opened for; matches 1A.</td></tr>
-<tr><td>3</td><td>Casework ID</td><td>Matches the associated 3A's (casework) Workflow ID.</td></tr>
-<tr><td>4</td><td>Parent Casework ID</td><td>The parent case's 3A Workflow ID.</td></tr>
-<tr><td>5</td><td>Create Date</td><td><code>YYYYMMDD</code>.</td></tr>
 </tbody>
 </table>
 <h3>3L — Additional Workflow Data  <em>(multiple per workflow)</em></h3>
@@ -433,7 +378,6 @@ td code,th code{font-size:12.5px}
 <tr><td>6</td><td>Field Value</td><td>Value of the additional field.</td></tr>
 </tbody>
 </table>
-<hr>
 <h2>Category 5 — Household Data</h2>
 <h3>5A — Household Name Data  <em>(one per household)</em></h3>
 <table>
@@ -472,7 +416,6 @@ td code,th code{font-size:12.5px}
 <tr><td>5</td><td>User ID</td><td>Staffer who attached it. <strong>8A</strong> staff record.</td></tr>
 <tr><td>6</td><td>Attached Date</td><td><code>YYYYMMDD</code>.</td></tr>
 <tr><td>7</td><td>Text</td><td>Comments/notes.</td></tr>
-<tr><td>8</td><td>File Name</td><td>User-readable file name.</td></tr>
 </tbody>
 </table>
 <h3>5D — Household Text (Comments or Notes)  <em>(multiple per household)</em></h3>
@@ -490,10 +433,9 @@ td code,th code{font-size:12.5px}
 <tr><td>7</td><td>User ID</td><td>Staffer who entered it. <strong>8A</strong> staff record.</td></tr>
 </tbody>
 </table>
-<hr>
 <h2>Category 6 — Form Letter / Document Library Data</h2>
 <p>The office's library of reusable form letters and documents (typically with metadata). Incoming email, incoming correspondence images, and ad-hoc outgoing mail are <strong>not</strong> part of the library.</p>
-<h3>6A — Form Letter / Document Library Data  <em>(one per document version)</em></h3>
+<h3>6A — Form Letter/Document Library Data  <em>(one per document version)</em></h3>
 <table>
 <thead>
 <tr><th>#</th><th>Field</th><th>Meaning</th></tr>
@@ -518,7 +460,7 @@ td code,th code{font-size:12.5px}
 <tr><td>17</td><td>Virtual Directory</td><td>The directory path the user sees, e.g. <code>\FY16 Appropriation Requests\Education\</code>.</td></tr>
 </tbody>
 </table>
-<h3>6B — Form Letter / Document Library Fill-in Data  <em>(multiple per document, one per fill-in)</em></h3>
+<h3>6B — Form Letter/Document Library Fill-in Data  <em>(multiple per document, one per fill-in)</em></h3>
 <table>
 <thead>
 <tr><th>#</th><th>Field</th><th>Meaning</th></tr>
@@ -527,11 +469,15 @@ td code,th code{font-size:12.5px}
 <tr><td>1</td><td>Record Type</td><td><code>6B</code></td></tr>
 <tr><td>2</td><td>Document ID</td><td>Matches the associated 6A.</td></tr>
 <tr><td>3</td><td>Fill-in Field Name</td><td>Name of the fill-in field as it appears in the document.</td></tr>
-<tr><td>—</td><td>Field Label</td><td>Name of the fill-in field as shown in software, if different from the field name.</td></tr>
 </tbody>
 </table>
-<h3>6C — Form Letter / Document Library Code Data  <em>(multiple per document)</em></h3>
+<h3>6C — Form Letter/Document Library Code Data  <em>(multiple per document)</em></h3>
 <p>Associates a document with workflow, communication, or document codes.</p>
+<blockquote><p><strong>Observed deviation:</strong> some exports populate these two columns in the reverse</p></blockquote>
+<blockquote><p>order — the <strong>Code</strong> in field 3 and the <strong>Code Type</strong> in field 4 (e.g.</p></blockquote>
+<blockquote><p><code>OUTREACH | COM</code> instead of <code>COM | OUTREACH</code>). When reading <code>6C</code>, determine</p></blockquote>
+<blockquote><p>which column is which by checking which value is a known Code Type rather than</p></blockquote>
+<blockquote><p>trusting position.</p></blockquote>
 <table>
 <thead>
 <tr><th>#</th><th>Field</th><th>Meaning</th></tr>
@@ -543,8 +489,7 @@ td code,th code{font-size:12.5px}
 <tr><td>4</td><td>Code</td><td>The code. <strong>Must have a matching 8A</strong>.</td></tr>
 </tbody>
 </table>
-<blockquote><p><strong>Observed deviation:</strong> some exports populate these two columns in the reverse order — the <strong>Code</strong> in field 3 and the <strong>Code Type</strong> in field 4 (e.g. <code>OUTREACH | COM</code> instead of <code>COM | OUTREACH</code>). When reading <code>6C</code>, determine which column is which by checking which value is a known Code Type rather than trusting position.</p></blockquote>
-<h3>6D — Form Letter / Document Library Attachments  <em>(multiple per document)</em></h3>
+<h3>6D — Form Letter/Document Library Attachments  <em>(multiple per document)</em></h3>
 <table>
 <thead>
 <tr><th>#</th><th>Field</th><th>Meaning</th></tr>
@@ -557,10 +502,9 @@ td code,th code{font-size:12.5px}
 <tr><td>5</td><td>Attached Date</td><td><code>YYYYMMDD</code>.</td></tr>
 <tr><td>6</td><td>Text</td><td>Comments/notes.</td></tr>
 <tr><td>7</td><td>Form Letter Attachment Flag</td><td>"Y" if the file is attached to a form letter <strong>and</strong> should be sent as part of the form-letter response.</td></tr>
-<tr><td>8</td><td>File Name</td><td>User-readable file name.</td></tr>
 </tbody>
 </table>
-<h3>6E — Form Letter / Document Library Text (Comments/Notes)  <em>(multiple per document)</em></h3>
+<h3>6E — Form Letter/Document Library Text (Comments or Notes)  <em>(multiple per document)</em></h3>
 <table>
 <thead>
 <tr><th>#</th><th>Field</th><th>Meaning</th></tr>
@@ -575,7 +519,7 @@ td code,th code{font-size:12.5px}
 <tr><td>7</td><td>User ID</td><td>Staffer who entered it. <strong>8A</strong> staff record.</td></tr>
 </tbody>
 </table>
-<h3>6F — Form Letter / Document Library Owner Data  <em>(multiple per document)</em></h3>
+<h3>6F — Form Letter/Document Library Owner Data  <em>(multiple per document)</em></h3>
 <table>
 <thead>
 <tr><th>#</th><th>Field</th><th>Meaning</th></tr>
@@ -586,7 +530,6 @@ td code,th code{font-size:12.5px}
 <tr><td>3</td><td>Owned By</td><td>Owner/responsible staffer's User ID. <strong>8A</strong> staff record.</td></tr>
 </tbody>
 </table>
-<hr>
 <h2>Category 7 — Schedule Data</h2>
 <p>Events (<code>7A</code>–<code>7F</code>) and recurring series (<code>7H</code>–<code>7N</code>). (There is no <code>7G</code>.) The <code>7I</code>–<code>7N</code> records are adjuncts to the <code>7H</code> recurring-series definition.</p>
 <h3>7A — Schedule/Event Data  <em>(one per event)</em></h3>
@@ -614,7 +557,10 @@ td code,th code{font-size:12.5px}
 <tr><td>17</td><td>Scheduled by</td><td>Entering staffer's User ID. <strong>8A</strong> staff record.</td></tr>
 <tr><td>18</td><td>Revision Date</td><td><code>YYYYMMDD</code>.</td></tr>
 <tr><td>19</td><td>Revised By</td><td>Last-reviser's User ID. <strong>8A</strong> staff record.</td></tr>
-<tr><td>20–23</td><td>Address line 1–4</td><td>Event address lines.</td></tr>
+<tr><td>20</td><td>Address line 1</td><td>Event address. Lines 1–4 are used as needed.</td></tr>
+<tr><td>21</td><td>Address line 2</td><td>Continuation of the event address.</td></tr>
+<tr><td>22</td><td>Address line 3</td><td>Continuation of the event address.</td></tr>
+<tr><td>23</td><td>Address line 4</td><td>Continuation of the event address.</td></tr>
 <tr><td>24</td><td>City</td><td></td></tr>
 <tr><td>25</td><td>State Code</td><td>2-letter.</td></tr>
 <tr><td>26</td><td>Zip Code</td><td><code>XXXXX-XXXX</code> / <code>XXXXX</code> / country zip.</td></tr>
@@ -657,7 +603,6 @@ td code,th code{font-size:12.5px}
 <tr><td>5</td><td>User ID</td><td>Staffer who attached it. <strong>8A</strong> staff record.</td></tr>
 <tr><td>6</td><td>Attached Date</td><td><code>YYYYMMDD</code>.</td></tr>
 <tr><td>7</td><td>Text</td><td>Comments/notes.</td></tr>
-<tr><td>8</td><td>File Name</td><td>User-readable file name.</td></tr>
 </tbody>
 </table>
 <h3>7E — Event Text (Comments or Notes)  <em>(multiple per event)</em></h3>
@@ -709,14 +654,14 @@ td code,th code{font-size:12.5px}
 <tbody>
 <tr><td>1</td><td>Record Type</td><td><code>7I</code></td></tr>
 <tr><td>2</td><td>Recurrence ID</td><td>Matches the associated 7H.</td></tr>
-<tr><td>3</td><td><em>(Not used)</em></td><td></td></tr>
+<tr><td>3</td><td>Not used</td><td>Not used.</td></tr>
 <tr><td>4</td><td>Event Description</td><td>Freeform description of the series.</td></tr>
 <tr><td>5</td><td>Contact</td><td>Requester/organizer contact info.</td></tr>
 <tr><td>6</td><td>County</td><td></td></tr>
 <tr><td>7</td><td>Organization</td><td></td></tr>
-<tr><td>8</td><td><em>(Not used)</em></td><td></td></tr>
+<tr><td>8</td><td>Not used</td><td>Not used.</td></tr>
 <tr><td>9</td><td>Start Time</td><td><code>HH:MM:SS</code>, series time zone.</td></tr>
-<tr><td>10</td><td><em>(Not used)</em></td><td></td></tr>
+<tr><td>10</td><td>Not used</td><td>Not used.</td></tr>
 <tr><td>11</td><td>End Time</td><td><code>HH:MM:SS</code>, series time zone.</td></tr>
 <tr><td>12</td><td>Time Zone</td><td>EST, CST, MST, PST, etc. Default EST.</td></tr>
 <tr><td>13</td><td>Location</td><td></td></tr>
@@ -726,7 +671,10 @@ td code,th code{font-size:12.5px}
 <tr><td>17</td><td>Scheduled by</td><td>User ID. <strong>8A</strong> staff record.</td></tr>
 <tr><td>18</td><td>Revision Date</td><td><code>YYYYMMDD</code>.</td></tr>
 <tr><td>19</td><td>Revised By</td><td>User ID. <strong>8A</strong> staff record.</td></tr>
-<tr><td>20–23</td><td>Address line 1–4</td><td></td></tr>
+<tr><td>20</td><td>Address line 1</td><td>Series address. Lines 1–4 are used as needed.</td></tr>
+<tr><td>21</td><td>Address line 2</td><td>Continuation of the series address.</td></tr>
+<tr><td>22</td><td>Address line 3</td><td>Continuation of the series address.</td></tr>
+<tr><td>23</td><td>Address line 4</td><td>Continuation of the series address.</td></tr>
 <tr><td>24</td><td>City</td><td></td></tr>
 <tr><td>25</td><td>State Code</td><td></td></tr>
 <tr><td>26</td><td>Zip Code</td><td></td></tr>
@@ -769,7 +717,6 @@ td code,th code{font-size:12.5px}
 <tr><td>5</td><td>User ID</td><td>Staffer who attached it. <strong>8A</strong> staff record.</td></tr>
 <tr><td>6</td><td>Attached Date</td><td><code>YYYYMMDD</code>.</td></tr>
 <tr><td>7</td><td>Text</td><td>Comments/notes.</td></tr>
-<tr><td>8</td><td>File Name</td><td>User-readable file name.</td></tr>
 </tbody>
 </table>
 <h3>7M — Recurring Series Text (Comments or Notes)  <em>(multiple per series)</em></h3>
@@ -798,7 +745,6 @@ td code,th code{font-size:12.5px}
 <tr><td>3</td><td>Workflow ID</td><td>Matches a 3A Workflow ID.</td></tr>
 </tbody>
 </table>
-<hr>
 <h2>Category 8 — Code Table Data</h2>
 <h3>8A — Code Table Data  <em>(one per code/value)</em></h3>
 <p>Defines every code (and staff User ID) referenced anywhere else in the format. <strong>This is the lookup hub.</strong></p>
@@ -815,6 +761,50 @@ td code,th code{font-size:12.5px}
 <tr><td>6</td><td>User ID</td><td>Where applicable, the staffer associated with this code. <strong>8A</strong> staff record.</td></tr>
 </tbody>
 </table>
+<hr>
+<!-- GENERATED by tools/build_skill.py from profiles/j10-v4.toml — do not edit by hand.
+<p>Field names and roles come from the profile's record definitions; the prose comes from its [desc.*] tables. Edit the profile, then re-run the builder. --&gt;</p>
+<h1>SCDIF Profile Notes — <code>j10-v4</code></h1>
+<p>A <strong>profile</strong> describes one dialect of SCDIF: its record types, the ordered fields of each, and what every field means. Vendors both extend the published standard and omit parts of it, so the shape of a real export is a question of <em>which dialect</em> you were handed, not of the standard alone.</p>
+<h2>This profile</h2>
+<table>
+<thead><tr><th>Property</th><th>Value</th></tr></thead>
+<tbody>
+<tr><td>Name</td><td><code>j10-v4</code></td></tr>
+<tr><td>Describes</td><td>Senate CSS Data Interchange Format — Attachment J-10</td></tr>
+<tr><td>Spec version</td><td>Version 4 11/1/2016</td></tr>
+<tr><td>Source</td><td>SAM.gov contract opportunity f0421f2e6b984e6da373556b3ef562f0</td></tr>
+<tr><td>Record types</td><td>41</td></tr>
+<tr><td>Fields</td><td>325</td></tr>
+</tbody>
+</table>
+<h2>Serialization</h2>
+<table>
+<thead><tr><th>Setting</th><th>Value</th></tr></thead>
+<tbody>
+<tr><td>Character encoding</td><td><code>cp1252</code></td></tr>
+<tr><td>Record terminator</td><td><code>CRLF</code></td></tr>
+<tr><td>Field separator</td><td><code>TAB</code></td></tr>
+<tr><td>Maximum record size</td><td><code>32768</code></td></tr>
+</tbody>
+</table>
+<p>The encoding is <strong>not recorded anywhere in the data</strong> — the format has no field in which a producer could declare it — so it applies to the whole dataset and must be established out of band. See <code>serialization.md</code> for why <code>cp1252</code> is the safe assumption and what UTF-8 costs.</p>
+<h2>Code types</h2>
+<p>Every code and staff User ID resolves to an <code>8A</code> row of the matching type: <code>WORK</code>, <code>PERS</code>, <code>COM</code>, <code>EVENT</code>, <code>DOC</code>, <code>STAFF</code>.</p>
+<h2>Known dialects</h2>
+<p>These are the profiles present in this checkout. A dialect declares only its differences from its base, so reading one tells you exactly how that producer departs from the standard.</p>
+<table>
+<thead><tr><th>Profile</th><th>What it describes</th></tr></thead>
+<tbody>
+<tr><td><code>example-dialect</code></td><td>Extends <code>j10-v4</code>; adds record type <code>1Z</code>; adds 1 field (<code>1F.File Name</code>); removes <code>1B.Address line 4</code>, <code>7A.Address line 4</code>, <code>7I.Address line 4</code>; adds code type <code>LOCAL</code>.</td></tr>
+<tr><td><code>j10-v4</code></td><td>Senate CSS Data Interchange Format — Attachment J-10 — 41 record types. The default.</td></tr>
+<tr><td><code>tn-sample-export</code></td><td>Extends <code>tn-sample-spec</code>; adds 1 field (<code>2A.Subject</code>); removes <code>6D.File Name</code>; adds code type <code>WORK_CAT</code>.</td></tr>
+<tr><td><code>tn-sample-spec</code></td><td>Extends <code>j10-v4</code>; adds record types <code>1G</code>, <code>1H</code>, <code>3G</code>; adds 9 fields (<code>1F.File name</code>, <code>2C.File Name</code>, <code>3E.Role</code>, <code>3F.File Name</code>, …).</td></tr>
+</tbody>
+</table>
+<blockquote><p><strong>A producer's documentation and its actual output can disagree.</strong> When they do, the data is the authority for what you must parse and the document is the authority for what was intended — so it is worth modelling both rather than quietly reconciling them.</p></blockquote>
+<h2>Reading a record layout defensively</h2>
+<ul><li><strong>Do not rely on a fixed field count.</strong> Real exports trim trailing empty fields, so records of one type vary in width. Read by position and treat missing trailing fields as NULL.</li><li><strong>Extra trailing fields are common and undocumented.</strong> Their meaning has to be inferred from the values.</li><li><strong>Column order is occasionally transposed.</strong> <code>6C</code>'s Code Type and Code are the known case; detect which column holds a valid code type rather than trusting position.</li><li><strong>ID spaces may not line up between tables</strong> even inside one export.</li></ul>
 <hr>
 <h1>SCDIF Enumerations — Fixed Value Sets</h1>
 <p>The value sets below are the documented codes for specific fields. Some sets are <strong>extensible</strong> (the vendor may add values but must document them); these are noted. See <code>additional-requirements.md</code> for the rules governing extensibility.</p>
@@ -1149,6 +1139,23 @@ td code,th code{font-size:12.5px}
 <p>These are the universal rules from the closing section of Attachment J-10. They govern how fields are formatted, how the format may be extended, and how workflow-type-specific data is carried.</p>
 <h2>Date and Time formats</h2>
 <ul><li><strong>All dates</strong> are <code>YYYYMMDD</code> (e.g. 2016-11-01 → <code>20161101</code>).</li><li><strong>All times</strong> are <code>HH:MM:SS</code>, 24-hour (e.g. 2:07:23 PM → <code>14:07:23</code>; 2:20 PM → <code>14:20:00</code>).</li></ul>
+<h2>Character encoding — you must be told, it is not in the data</h2>
+<p>The format's requirement <strong>changed between revisions</strong>, and the encoding is one of the few things about an export that the export itself cannot tell you.</p>
+<ul><li>Older revisions call records "variable length <strong>ASCII</strong>".</li><li>The published spec calls for "<strong>8-bit character encoding that preserves accented characters</strong>" — deliberately off 7-bit, since ASCII cannot represent a constituent named <em>Núñez</em> or <em>Sepúlveda</em>, and substituting <code>?</code> corrupts the name rather than merely displaying it oddly.</li></ul>
+<p>The spec <strong>never names an encoding</strong>, and there is <strong>no field anywhere in SCDIF in which a producer could declare one</strong>. It therefore has to come from the vendor's conversion documentation, alongside the field-level detail that section already requires — or be established by inspecting the data.</p>
+<p>Treat the encoding as a property of the <strong>whole dataset</strong>, not of individual files: one export, one charset. Files that disagree indicate a malformed export, not two legitimate settings.</p>
+<p>Practical guidance:</p>
+<table>
+<thead>
+<tr><th>Encoding</th><th>Guidance</th></tr>
+</thead>
+<tbody>
+<tr><td><code>cp1252</code> (Windows-1252)</td><td><strong>Assume this unless told otherwise.</strong> The most defensible reading of "8-bit" — single-byte, Western European accents plus the euro sign — and what Windows-based CSS systems emit. Five bytes are undefined, so some corruption raises rather than passing silently.</td></tr>
+<tr><td><code>UTF-8</code></td><td>Legitimate, and the only option covering a multilingual constituency. Multi-byte, so arguably not "8-bit" as the spec meant it; a reader assuming single-byte will mojibake the text. <strong>Record framing survives a wrong guess</strong> — no UTF-8 multi-byte sequence contains TAB, CR or LF — so byte-level splitting stays correct even when the characters render wrongly. Note the 32K record cap is a <em>byte</em> cap.</td></tr>
+<tr><td><code>ISO-8859-1</code></td><td><strong>Never assume it.</strong> Every possible byte is a valid Latin-1 character, so a corrupted file decodes "successfully" into garbage instead of raising. <code>cp1252</code> covers the same characters and fails loudly.</td></tr>
+</tbody>
+</table>
+<blockquote><p>A file beginning with a <strong>byte-order mark</strong> is malformed for this format: the BOM lands inside field 1 of the first record, so its Record Type is no longer a bare 2-byte code.</p></blockquote>
 <h2>Documents / Attachments</h2>
 <ul><li>All documents/files associated with the CSS are copied and provided alongside the data. <strong>All directory structures (including virtual directories) are maintained.</strong> Files include correct extensions that accurately reflect format.</li><li>Word-processing documents (responses, form letters, library docs) are provided so all formatting is preserved when opened in Word.</li><li>Incoming email message files are provided in native format (e.g. <code>.txt</code>, <code>.eml</code>); other files in their native format (e.g. <code>.xls</code>, <code>.tif</code>, <code>.pdf</code>), provided they are native to Windows-based standard supported software.</li><li>Document/attachment fields hold <strong>relative file paths</strong> (e.g. <code>..\documents\formletters\175959.doc</code>). A file is either in the <strong>document library</strong> (referenced by a <code>6A</code> Document ID) or a standalone file (referenced by a path-qualified Document Name) — not both.</li></ul>
 <h3>Attachment paths are often wrong in consistent, repeatable ways</h3>
@@ -1226,7 +1233,23 @@ td code,th code{font-size:12.5px}
 <h1>SCDIF Serialization (Conceptual Note)</h1>
 <p>This is a <strong>logical-level</strong> description of how SCDIF records are laid out as text, so you can correctly interpret a raw line if you ever see one. It is <strong>not</strong> a parsing tutorial and does <strong>not</strong> describe any particular export's file set.</p>
 <h2>How records are laid out</h2>
-<ul><li><strong>One record = one line.</strong> Each record is a variable-length ASCII line terminated by <strong>CRLF</strong> (carriage return + line feed). One record per line.</li><li><strong>Fields are TAB-separated.</strong> Within a record, fields are delimited by <strong>TAB</strong> characters, in the order documented in <code>record-types.md</code> (field 1, 2, 3, …).</li><li><strong>The first field is always the 2-byte Record Type</strong> (<code>1A</code>, <code>3L</code>, <code>7H</code>, …), which tells you which record layout applies to the rest of the line.</li><li><strong>Skip stray lines.</strong> Real exports may contain blank lines or other non-record lines (e.g. separator lines) between records. A reader should <strong>skip any line whose first field is not a valid 2-byte record type</strong> rather than treating it as data.</li><li><strong>Field count via trailing TABs (with a caveat).</strong> The spec requires records to be padded with extra trailing TABs so that every record of a type has the same number of fields. <strong>In practice, real exports often trim trailing empty fields</strong>, so records of the same type may vary in width. Therefore: do <strong>not</strong> rely on a fixed field count — read fields by position, and treat any missing trailing fields as NULL / not provided.</li></ul>
+<ul><li><strong>One record = one line.</strong> Each record is a variable-length line terminated by <strong>CRLF</strong> (carriage return + line feed). One record per line.</li><li><strong>Fields are TAB-separated.</strong> Within a record, fields are delimited by <strong>TAB</strong> characters, in the order documented in <code>record-types.md</code> (field 1, 2, 3, …).</li><li><strong>The first field is always the 2-byte Record Type</strong> (<code>1A</code>, <code>3L</code>, <code>7H</code>, …), which tells you which record layout applies to the rest of the line.</li><li><strong>Skip stray lines.</strong> Real exports may contain blank lines or other non-record lines (e.g. separator lines) between records. A reader should <strong>skip any line whose first field is not a valid 2-byte record type</strong> rather than treating it as data.</li><li><strong>Field count via trailing TABs (with a caveat).</strong> The spec requires records to be padded with extra trailing TABs so that every record of a type has the same number of fields. <strong>In practice, real exports often trim trailing empty fields</strong>, so records of the same type may vary in width. Therefore: do <strong>not</strong> rely on a fixed field count — read fields by position, and treat any missing trailing fields as NULL / not provided.</li></ul>
+<h2>Character encoding</h2>
+<p>The requirement <strong>changed between revisions of the format</strong>, and reading the wrong one will corrupt constituent names.</p>
+<table>
+<thead>
+<tr><th>Source</th><th>Wording</th></tr>
+</thead>
+<tbody>
+<tr><td>Older Word revisions</td><td>records are "variable length <strong>ASCII</strong>"</td></tr>
+<tr><td>Published SAM.gov PDF</td><td>records "should utilize <strong>8-bit character encoding that preserves accented characters</strong>"</td></tr>
+</tbody>
+</table>
+<p>Follow the second. The move off 7-bit is deliberate: ASCII cannot represent a constituent named <em>Núñez</em>, <em>Sepúlveda</em> or <em>Lindström</em>, and silently substituting <code>?</code> for those characters is a data-integrity failure, not a display nit.</p>
+<p>Three consequences when reading a real export:</p>
+<ul><li><strong>The encoding is not declared anywhere in the data.</strong> The spec never names one, and SCDIF has no field in which a producer could state it. You must establish it out of band — from the vendor's conversion documentation, or by inspection.</li><li><strong>Assume <code>cp1252</code> (Windows-1252) unless told otherwise.</strong> It is the most defensible reading of "8-bit" — single-byte, Western European accents plus the euro sign — and the one Windows-based CSS vendors emit in practice.</li><li><strong><code>UTF-8</code> is a legitimate alternative</strong> and the only choice that covers a multilingual constituency (Vietnamese, Polish, Turkish, Arabic, CJK). It is multi-byte, so it arguably isn't "8-bit" in the sense the 2016 document meant, and a reader assuming single-byte will mojibake the text. <strong>Record framing survives either way</strong> — no UTF-8 multi-byte sequence ever contains TAB, CR or LF, so splitting bytes on those delimiters stays correct even under a wrong guess. Note also that the 32K record cap is a <em>byte</em> cap.</li></ul>
+<blockquote><p><strong>Do not assume <code>ISO-8859-1</code>.</strong> Every possible byte is a valid Latin-1 character, so a corrupted file decodes "successfully" into garbage instead of raising. <code>cp1252</code> leaves five bytes undefined and <code>UTF-8</code> is self-validating; both surface corruption that Latin-1 hides.</p></blockquote>
+<blockquote><p>A file that begins with a <strong>byte-order mark</strong> is malformed for this format: the BOM lands inside field 1 of the first record, so its Record Type is no longer a bare 2-byte code.</p></blockquote>
 <h2>Reserved characters and how data is escaped</h2>
 <ul><li>A field value never contains a raw <strong>TAB</strong> or <strong>CRLF</strong> (the producer guarantees this).</li><li>Any CRLF (line break) that was part of the original field data — e.g. inside a freeform note — is replaced with a <strong>PIPE (<code>|</code>)</strong>. So in Text fields (<code>1D, 2D, 3D, 5D, 6E, 7E, 7M</code>), a <code>|</code> represents an original newline.</li></ul>
 <h2>Empty vs. NULL</h2>

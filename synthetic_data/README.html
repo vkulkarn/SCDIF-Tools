@@ -27,17 +27,46 @@ tbody tr:nth-child(even){background:#fafbfc}
 td code,th code{font-size:12.5px}
 .tag{display:inline-block;font-size:12px;color:var(--muted);margin-top:4px}
 </style></head><body><div class="wrap"><h1>SCDIF Synthetic Data &amp; Validation Tools</h1>
-<p>Two standalone, <strong>pure-standard-library</strong> Python scripts (no <code>pip install</code> needed):</p>
+<h2>Requirements</h2>
+<p><strong>Python 3.11 or newer</strong>, and nothing else. The floor is <code>tomllib</code> — the standard library's TOML reader, added in 3.11 — which is what lets the profiles be TOML without a <code>pip install</code>. The scripts check the version at startup and say so plainly rather than failing on an import.</p>
+<p>The three files:</p>
 <table>
 <thead>
-<tr><th>Script</th><th>Purpose</th></tr>
+<tr><th>File</th><th>Purpose</th></tr>
 </thead>
 <tbody>
 <tr><td><a href="generate.py"><code>generate.py</code></a></td><td>Generate a clean, referentially-valid synthetic SCDIF dataset at any scale.</td></tr>
 <tr><td><a href="validate.py"><code>validate.py</code></a></td><td>Validate any SCDIF dataset, print a report, and (on issues) write a Claude-ready <code>validation_report.md</code>.</td></tr>
 </tbody>
 </table>
-<p>Both relate to the SCDIF data model documented in the skill at <code>../scdif_documentation/scdif/</code> (start with <code>SKILL.md</code>).</p>
+<p>All three relate to the SCDIF data model documented in the skill at <code>../scdif_documentation/scdif/</code> (start with <code>SKILL.md</code>).</p>
+<hr>
+<h2>Profiles — coping with vendor variation</h2>
+<p>Vendors ship slightly different SCDIF, and their variants drift over time. The record layout therefore lives in <strong>TOML profiles</strong> under <code>../profiles/</code> rather than in the scripts:</p>
+<table>
+<thead>
+<tr><th>Profile</th><th>What it describes</th></tr>
+</thead>
+<tbody>
+<tr><td><code>j10-v4</code></td><td><strong>Default.</strong> The published SAA standard, 41 record types.</td></tr>
+<tr><td><code>tn-sample-spec</code></td><td>A customized copy of J-10 — adds <code>1G</code>, <code>1H</code>, <code>3G</code> and several fields.</td></tr>
+<tr><td><code>tn-sample-export</code></td><td>What the matching sample export actually contains, which differs again.</td></tr>
+</tbody>
+</table>
+<p>Every field declares a <strong>role</strong> — <code>pk</code>, <code>ref</code>, <code>staff</code>, <code>code</code>, <code>path</code>, <code>date</code>, <code>enum</code>, <code>flag</code>, <code>text</code>, … — so rules are expressed as "the field named <em>Household ID</em>" rather than "field 18 of 2A". Inserting or removing a column no longer disturbs anything else.</p>
+<p>A vendor profile declares only its differences:</p>
+<pre><code>extends = "j10-v4"
+name    = "vendor-x"
+
+[[record.1F.add_field]]              # add, anchored by name
+name = "File Name"
+after = "Text"
+role = "text"
+
+[[remove_field]]                     # omit a field everywhere it appears
+name = "Address line 4"
+from = "*"</code></pre>
+<p>Removing a field that something else references — a <code>ref</code> target, a discriminator, a constraint member — is rejected at load time rather than failing obscurely later. Adding one costs no generator code: <code>generate.py</code> fills any field it does not recognise from that field's role.</p>
 <hr>
 <h2><code>generate.py</code> — synthetic data generator</h2>
 <p>Creates a complete SCDIF export: all record types, their satellite records, the <code>8A</code> code table, and real document files — all referentially consistent.</p>
@@ -46,7 +75,13 @@ td code,th code{font-size:12.5px}
 python3 generate.py
 
 # Non-interactive: pass the people count as an argument
-python3 generate.py 2000</code></pre>
+python3 generate.py 2000
+
+# Generate a vendor dialect instead of the published standard
+python3 generate.py 2000 --profile tn-sample-export
+
+# Pin the date window instead of deriving it from today
+python3 generate.py 2000 --through-congress 118</code></pre>
 <p>It asks (or takes as an argument) <strong>how many people (<code>1A</code>) records</strong> to create. <strong>Minimum is 100.</strong> Everything else scales in the same proportion as the original 500-person specification:</p>
 <table>
 <thead>
@@ -62,7 +97,7 @@ python3 generate.py 2000</code></pre>
 <tr><td>Recurring series (<code>7H</code>)</td><td>people ÷ 50</td><td>10</td></tr>
 </tbody>
 </table>
-<p>Rough size: <strong>~96 records and ~8 document files per person</strong> (e.g. 2,000 people → ~190k records, ~16k files), generated in a few seconds. The run is <strong>seeded</strong>, so the same count always produces the same dataset.</p>
+<p>Rough size: <strong>~96 records and ~8 document files per person</strong> (e.g. 2,000 people → ~190k records, ~16k files), generated in a few seconds. The run is <strong>seeded</strong>, so the same count and profile always produce a <strong>byte-identical</strong> dataset, document files included. (The seed's output changed when the generator moved to profiles, so datasets from before that are not reproducible with the current script.)</p>
 <h3>Output</h3>
 <p>Written beside the script (any previous output is cleared first, so changing scale never leaves stale files):</p>
 <pre><code>synthetic_data/
@@ -76,9 +111,32 @@ python3 generate.py 2000</code></pre>
     ├── indivletters/         # individual outgoing letters (.docx)
     └── fomletter_ima/        # form-letter images/attachments</code></pre>
 <h3>What it guarantees</h3>
-<ul><li>Every record padded to its <strong>documented field count</strong>; records end with <strong>CRLF</strong>.</li><li><strong>Referential integrity:</strong> every Person / Communication / Workflow / Household / Document / Event / Recurrence ID resolves; every staff <code>User ID</code> and every code resolves to an <code>8A</code> record; <code>3L</code> Workflow Type matches its <code>3A</code>.</li><li>Document path references all point to files that exist on disk.</li><li>Some people are intentionally <strong>not</strong> in any household (as requested).</li><li>Document files are copies of one in-memory template per type, whose content is literally <code>Test document &lt;ext&gt;</code> — reused under many file names.</li></ul>
+<ul><li>Every record padded to the <strong>active profile's</strong> field count; records end with <strong>CRLF</strong>, written in the profile's <code>charset</code> (default <code>cp1252</code>, which the standard requires so accented characters survive). A character the charset cannot represent <strong>stops the run</strong> instead of being silently replaced.</li><li><strong>Referential integrity:</strong> every Person / Communication / Workflow / Household / Document / Event / Recurrence ID resolves; every staff <code>User ID</code> and every code resolves to an <code>8A</code> record; <code>3L</code> Workflow Type matches its <code>3A</code>.</li><li>Document path references all point to files that exist on disk.</li><li><strong>Dates fall inside a Congress window</strong> — from the start of the 111th Congress to the end of the Congress before the current one. A Congress convenes 3 January and expires 2 January two years later, so in the 119th Congress the window is <code>2009-01-03</code> to <code>2025-01-02</code>. Birth dates and voter registration dates deliberately sit outside it. <code>--through-congress N</code> pins the window, which matters for reproducibility: otherwise the dates shift every two years as a new Congress convenes, even though the RNG is seeded.</li><li><strong>Sample values span many naming traditions</strong> and include accented forms (<code>José Sepúlveda</code>, <code>Björn Lindström</code>, <code>Amélie Þórsson</code>), so roughly half of all person records exercise the non-ASCII path. Addresses cover 55 states and territories, including overseas military mail (<code>APO</code>/<code>FPO</code>/<code>DPO</code> with <code>AA</code>, <code>AE</code>, <code>AP</code> region codes and unit/box lines, which carry no county or congressional district).</li><li>Accents are limited to what the profile's charset can hold — cp1252 for the published standard — and a <strong>startup guard names any pool value that cannot be encoded</strong>, rather than letting the strict writer fail mid-run. Traditions whose diacritics fall outside cp1252 appear in romanised form.</li></ul>
+<h3>Why cp1252 is the default</h3>
+<p>The format's requirement changed between revisions. The older Word sources call records "variable length <strong>ASCII</strong>"; the published SAM.gov PDF calls for "8-bit character encoding that <strong>preserves accented characters</strong>". The move off 7-bit is deliberate — ASCII cannot represent a constituent named <em>Núñez</em> or <em>Sepúlveda</em>, and substituting <code>?</code> is a data-integrity failure rather than a display nit.</p>
+<p>The spec never names an encoding, and SCDIF has no field in which a producer could declare one, so the choice lives in the profile. <code>cp1252</code> is the most defensible reading of "8-bit": single-byte, Western European accents plus the euro sign, and what Windows-based CSS vendors actually emit. It also leaves five bytes undefined, so some corrupted input raises instead of decoding into garbage.</p>
+<p><strong><code>utf-8</code> is supported</strong>, and is the only option covering a genuinely multilingual constituency — Vietnamese, Polish, Turkish, Arabic, CJK:</p>
+<pre><code>extends = "j10-v4"
+name    = "vendor-x"
+[serialization]
+charset = "utf-8"</code></pre>
+<p>Its limitations are worth knowing before you choose it:</p>
+<table>
+<thead>
+<tr><th>Limitation</th><th>Detail</th></tr>
+</thead>
+<tbody>
+<tr><td>Arguably not "8-bit"</td><td>Multi-byte, so it may not be what a 2016 document meant by the phrase.</td></tr>
+<tr><td>Receiver may mojibake it</td><td>The format has nowhere to declare the encoding, so a receiver assuming single-byte renders <code>José</code> as <code>JosÃ©</code>. <strong>Framing still survives</strong> — no UTF-8 multi-byte sequence contains TAB, CR or LF, so byte-level splitting stays correct.</td></tr>
+<tr><td>32K cap fills faster</td><td>The record limit is a byte limit; non-Latin text consumes more of it.</td></tr>
+<tr><td>Disables a safety net</td><td>Nothing is unencodable, so <code>on_unmappable = "error"</code> goes inert — the risk moves from a loud local failure to a quiet remote one.</td></tr>
+</tbody>
+</table>
+<p>Two encodings the loader <strong>rejects outright</strong>: <code>iso-8859-1</code> (every byte is valid, so corruption is undetectable — use <code>cp1252</code>, which covers the same characters), and anything writing a byte-order mark or using multi-byte code units (<code>utf-8-sig</code>, <code>utf-16</code>, <code>utf-32</code>), because the BOM lands inside field 1 of the first record and NUL bytes destroy the TAB/CRLF framing. A typo'd codec name is caught at load time too.</p>
+<ul><li>Some people are intentionally <strong>not</strong> in any household (as requested).</li><li>Document files are copies of one in-memory template per type, whose content is literally <code>Test document &lt;ext&gt;</code> — reused under many file names.</li></ul>
 <h3>Customizing</h3>
 <p>Distributions and pools live as constants near the top of <code>generate.py</code> (name lists, code pools, workflow types, per-person ranges). Edit and re-run.</p>
+<p><strong>Field layout is not in the script</strong> — it comes from the profile. To add a column, add it to a profile with a role; the generator will populate it without any change here. Give the field a <code>sample = [...]</code> list if you want realistic values rather than generated placeholders.</p>
 <hr>
 <h2><code>validate.py</code> — dataset validator &amp; diagnostic reporter</h2>
 <p>Checks any SCDIF dataset against the documented format and reports problems — including the real-world quirks catalogued during skill development.</p>
@@ -87,13 +145,28 @@ python3 generate.py 2000</code></pre>
 python3 validate.py
 
 # Validate any other SCDIF export by pointing at its data folder
-python3 validate.py ../sample_scdif_data/data</code></pre>
+python3 validate.py ../sample_scdif_data/data
+
+# Check it against a vendor dialect rather than the published standard
+python3 validate.py ../sample_scdif_data/data --profile tn-sample-export
+
+# Write the report somewhere else — required for data you must not modify
+python3 validate.py ../sample_scdif_data/data --report-to /tmp/report.md</code></pre>
 <p><code>DATA_DIR</code> defaults to the <code>data/</code> folder beside the script. The matching <code>documents/</code> folder is expected as its sibling (for path-resolution checks).</p>
 <h3>Output</h3>
 <ol><li><strong>Console:</strong> a per-record-type summary (counts, observed vs documented field widths) and a result line: <code>clean</code> or <code>N ERROR(s), M WARNING(s)</code>.</li><li><strong><code>validation_report.md</code></strong> — written next to the data folder <strong>only when issues are found</strong> (a stale report is removed when the data is clean). It is structured for an AI assistant: each finding includes severity, what/why, the SCDIF rule, <strong>file:line evidence</strong>, a suggested fix, and a ready-to-paste prompt for Claude.</li></ol>
-<p><strong>Exit code:</strong> <code>1</code> if any ERROR-level issues are found, otherwise <code>0</code> (useful in CI).</p>
+<p><strong>Severities:</strong> <strong>ERROR</strong> breaks a stated rule; <strong>WARNING</strong> is a deviation worth confirming; <strong>NOTE</strong> is informational, usually a legitimate vendor extension.</p>
+<p><strong>Exit code:</strong> <code>1</code> if any ERROR-level issues are found, otherwise <code>0</code> (useful in CI). Warnings and notes do not fail the run.</p>
+<h3>Findings carry profile overlays</h3>
+<p>Where a finding is a <em>vendor difference</em> rather than a defect, the report includes a ready-to-paste TOML snippet. Add it to a profile that <code>extends = "j10-v4"</code> and the toolkit treats that shape as correct from then on, instead of reporting it every run:</p>
+<pre><code>[[record.2A.add_field]]
+name  = "Undocumented 21"
+after = "Salutation"
+role  = "text"   # confirm</code></pre>
+<p>This is the intended loop for characterising an unfamiliar export: validate against <code>j10-v4</code>, paste the snippets into an overlay, confirm each one, re-run until only genuine defects remain.</p>
 <h3>What it checks</h3>
-<ul><li><strong>Structure:</strong> stray/blank/non-record lines, wrong record type inside a file, non-CRLF line endings, records over the 32K limit.</li><li><strong>Field counts:</strong> records with more fields than documented (undocumented trailing fields) and varying widths (trailing-field trimming).</li><li><strong>Uniqueness:</strong> duplicate "unique" IDs (Person, Communication, Workflow, Household, Document, Event, Recurrence).</li><li><strong>Referential integrity:</strong> orphaned foreign keys, staff <code>User ID</code>s and codes missing from <code>8A</code>.</li><li><strong>Field-order anomalies:</strong> <code>6C</code> Code Type / Code columns swapped.</li><li><strong>Code tables:</strong> undocumented <code>8A</code> code types.</li><li><strong>Document paths:</strong> unresolved references, <strong>with systematic-pattern detection</strong> — e.g. <em>"removing the <code>BlobExport</code> path segment resolves 11 of 12,"</em> or a folder-name typo (<code>formletter_ima</code> vs on-disk <code>fomletter_ima</code>).</li></ul>
+<p>Every rule comes from the <strong>active profile's field roles</strong>, not from hardcoded column numbers, so a vendor who inserts or drops a field does not invalidate unrelated checks.</p>
+<ul><li><strong>Structure:</strong> stray/blank/non-record lines, wrong record type inside a file, non-CRLF line endings, records over the profile's size limit, record types the profile does not define.</li><li><strong>Character encoding:</strong> every file is decoded with the profile's charset. Because the encoding is a property of the <em>whole dataset</em>, evidence pools across all files — if they all decode as UTF-8 and contain valid multi-byte sequences, the report says so, since such sequences essentially never occur by accident in single-byte text.</li><li><strong>Field counts:</strong> records wider than the profile (undocumented trailing fields) and varying widths (trailing-field trimming).</li><li><strong>Keys:</strong> duplicate primary keys, including <strong>composite</strong> ones — <code>1B</code> is keyed on (Person ID, Address ID) and <code>8A</code> on (Code Type, Code).</li><li><strong>Referential integrity:</strong> every <code>ref</code> role, including <strong>polymorphic</strong> ones (<code>7C</code>/<code>7K</code> Participant ID resolves to <code>1A</code> or <code>8A</code> depending on its sibling Participant Type), staff <code>User ID</code>s, and codes against the right <code>8A</code> type. References the spec words as <em>should</em> rather than <em>must</em> are reported as warnings.</li><li><strong>Value formats:</strong> dates are real <code>YYYYMMDD</code> values, times are valid <code>HH:MM:SS</code>, flags hold <code>Y</code> or NULL, and enum fields draw from their documented set — closed sets fail, open sets are noted, and a value differing only in letter case is called out as such rather than treated as unknown.</li><li><strong>Record constraints:</strong> mutually exclusive field pairs (an attachment names a library Document ID <em>or</em> a path, never both), sequence numbers required when Date and Time are absent, <code>3L</code> Workflow Type matching its <code>3A</code>, and household flags requiring matching <code>5B</code> rows.</li><li><strong>Field-order anomalies:</strong> the <code>6C</code> Code Type / Code transposition, detected once rather than also being reported as an unknown code type and an unresolved code.</li><li><strong>Code tables:</strong> code types the profile does not declare.</li><li><strong>Document paths:</strong> unresolved references, <strong>with systematic-pattern detection</strong> — e.g. <em>"removing the <code>BlobExport</code> path segment resolves 11 of 12,"</em> or a folder-name typo (<code>formletter_ima</code> vs on-disk <code>fomletter_ima</code>).</li></ul>
 <h3>Working through a report with Claude</h3>
 <pre><code>python3 validate.py ../some_export/data        # writes ../some_export/validation_report.md</code></pre>
 <p>Then ask Claude:</p>

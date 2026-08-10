@@ -76,7 +76,7 @@ a `1A` plus its `1B`/`1C`/`1D`/`1E`/`1F`/`1G`/`1H` records, all tied together by
 shared **Person ID**. Understanding SCDIF is mostly understanding **which IDs link
 which records** — see `reference/relationships.md`.
 
-## The 4 things you must keep in mind
+## The 5 things you must keep in mind
 
 1. **IDs link everything.** Person ID, Communication ID, Workflow ID, Household
    ID, Document ID, Event ID, and Recurrence ID are foreign keys that stitch
@@ -89,6 +89,15 @@ which records** — see `reference/relationships.md`.
    office considers the work done).
 4. **Universal formats.** Dates are `YYYYMMDD`; times are `HH:MM:SS`; empty
    fields mean NULL/"not provided".
+5. **The character encoding is not 7-bit, and is not declared in the data.**
+   Older revisions of the format called records "variable length **ASCII**"; the
+   published spec calls for "**8-bit character encoding that preserves accented
+   characters**" — because a constituent may be named *Núñez* or *Lindström*.
+   The spec never names an encoding and there is no field in which a producer
+   could state one, so it must be established out of band and applies to the
+   **whole dataset**, not file by file. Assume `cp1252` unless told otherwise;
+   never assume `ISO-8859-1`, which accepts any byte and so hides corruption.
+   See `reference/serialization.md`.
 
 ## Reference files (read these for detail)
 
@@ -102,7 +111,8 @@ which records** — see `reference/relationships.md`.
 <tr><td><code>reference/relationships.md</code></td><td>The entity-relationship model: which IDs link which records, referential-integrity rules, NULL conditions, the 8A hub, and a category-by-category map.</td></tr>
 <tr><td><code>reference/examples.md</code></td><td>Worked walkthroughs (grounded in real sample data) tracing how a constituent's records interconnect.</td></tr>
 <tr><td><code>reference/additional-requirements.md</code></td><td>The cross-cutting rules: date/time formats, type-code extensibility, Text-field constraints, custom/user-defined fields, <strong>3L Additional Workflow Data</strong> (with Boy Scout / Case / Outreach examples), archiving customizations.</td></tr>
-<tr><td><code>reference/serialization.md</code></td><td>A conceptual note on how records are laid out as text (TAB-delimited lines, pipe-substituted newlines, empty=NULL). Logical-level only — not a parsing guide.</td></tr>
+<tr><td><code>reference/profile-notes.md</code></td><td>Which <strong>dialect</strong> this skill describes, its serialization settings, and how the known vendor dialects differ from the published standard — extra record types, added and removed fields, extra code types. Read this before assuming an export matches the standard exactly.</td></tr>
+<tr><td><code>reference/serialization.md</code></td><td>A conceptual note on how records are laid out as text (TAB-delimited lines, pipe-substituted newlines, empty=NULL) and on <strong>character encoding</strong> — the ASCII→8-bit change, why <code>cp1252</code> is the safe assumption, and UTF-8's trade-offs. Logical-level only — not a parsing guide.</td></tr>
 </tbody>
 </table>
 

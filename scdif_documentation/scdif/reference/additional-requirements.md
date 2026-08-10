@@ -16,6 +16,44 @@ workflow-type-specific data is carried.
 - **All times** are `HH:MM:SS`, 24-hour (e.g. 2:07:23 PM → `14:07:23`;
   2:20 PM → `14:20:00`).
 
+## Character encoding — you must be told, it is not in the data
+
+The format's requirement **changed between revisions**, and the encoding is one
+of the few things about an export that the export itself cannot tell you.
+
+- Older revisions call records "variable length **ASCII**".
+- The published spec calls for "**8-bit character encoding that preserves
+  accented characters**" — deliberately off 7-bit, since ASCII cannot represent
+  a constituent named *Núñez* or *Sepúlveda*, and substituting `?` corrupts the
+  name rather than merely displaying it oddly.
+
+The spec **never names an encoding**, and there is **no field anywhere in SCDIF
+in which a producer could declare one**. It therefore has to come from the
+vendor's conversion documentation, alongside the field-level detail that section
+already requires — or be established by inspecting the data.
+
+Treat the encoding as a property of the **whole dataset**, not of individual
+files: one export, one charset. Files that disagree indicate a malformed export,
+not two legitimate settings.
+
+Practical guidance:
+
+<table>
+<thead>
+<tr><th>Encoding</th><th>Guidance</th></tr>
+</thead>
+<tbody>
+<tr><td><code>cp1252</code> (Windows-1252)</td><td><strong>Assume this unless told otherwise.</strong> The most defensible reading of "8-bit" — single-byte, Western European accents plus the euro sign — and what Windows-based CSS systems emit. Five bytes are undefined, so some corruption raises rather than passing silently.</td></tr>
+<tr><td><code>UTF-8</code></td><td>Legitimate, and the only option covering a multilingual constituency. Multi-byte, so arguably not "8-bit" as the spec meant it; a reader assuming single-byte will mojibake the text. <strong>Record framing survives a wrong guess</strong> — no UTF-8 multi-byte sequence contains TAB, CR or LF — so byte-level splitting stays correct even when the characters render wrongly. Note the 32K record cap is a <em>byte</em> cap.</td></tr>
+<tr><td><code>ISO-8859-1</code></td><td><strong>Never assume it.</strong> Every possible byte is a valid Latin-1 character, so a corrupted file decodes "successfully" into garbage instead of raising. <code>cp1252</code> covers the same characters and fails loudly.</td></tr>
+</tbody>
+</table>
+
+
+> A file beginning with a **byte-order mark** is malformed for this format: the
+> BOM lands inside field 1 of the first record, so its Record Type is no longer
+> a bare 2-byte code.
+
 ## Documents / Attachments
 
 - All documents/files associated with the CSS are copied and provided alongside

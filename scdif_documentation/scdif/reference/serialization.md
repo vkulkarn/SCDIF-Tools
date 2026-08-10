@@ -12,8 +12,8 @@ parsing tutorial and does **not** describe any particular export's file set.
 
 ## How records are laid out
 
-- **One record = one line.** Each record is a variable-length ASCII line
-  terminated by **CRLF** (carriage return + line feed). One record per line.
+- **One record = one line.** Each record is a variable-length line terminated by
+  **CRLF** (carriage return + line feed). One record per line.
 - **Fields are TAB-separated.** Within a record, fields are delimited by **TAB**
   characters, in the order documented in `record-types.md` (field 1, 2, 3, …).
 - **The first field is always the 2-byte Record Type** (`1A`, `3L`, `7H`, …),
@@ -28,6 +28,51 @@ parsing tutorial and does **not** describe any particular export's file set.
   so records of the same type may vary in width. Therefore: do **not** rely on a
   fixed field count — read fields by position, and treat any missing trailing
   fields as NULL / not provided.
+
+## Character encoding
+
+The requirement **changed between revisions of the format**, and reading the
+wrong one will corrupt constituent names.
+
+<table>
+<thead>
+<tr><th>Source</th><th>Wording</th></tr>
+</thead>
+<tbody>
+<tr><td>Older Word revisions</td><td>records are "variable length <strong>ASCII</strong>"</td></tr>
+<tr><td>Published SAM.gov PDF</td><td>records "should utilize <strong>8-bit character encoding that preserves accented characters</strong>"</td></tr>
+</tbody>
+</table>
+
+
+Follow the second. The move off 7-bit is deliberate: ASCII cannot represent a
+constituent named *Núñez*, *Sepúlveda* or *Lindström*, and silently substituting
+`?` for those characters is a data-integrity failure, not a display nit.
+
+Three consequences when reading a real export:
+
+- **The encoding is not declared anywhere in the data.** The spec never names one,
+  and SCDIF has no field in which a producer could state it. You must establish it
+  out of band — from the vendor's conversion documentation, or by inspection.
+- **Assume `cp1252` (Windows-1252) unless told otherwise.** It is the most
+  defensible reading of "8-bit" — single-byte, Western European accents plus the
+  euro sign — and the one Windows-based CSS vendors emit in practice.
+- **`UTF-8` is a legitimate alternative** and the only choice that covers a
+  multilingual constituency (Vietnamese, Polish, Turkish, Arabic, CJK). It is
+  multi-byte, so it arguably isn't "8-bit" in the sense the 2016 document meant,
+  and a reader assuming single-byte will mojibake the text. **Record framing
+  survives either way** — no UTF-8 multi-byte sequence ever contains TAB, CR or
+  LF, so splitting bytes on those delimiters stays correct even under a wrong
+  guess. Note also that the 32K record cap is a *byte* cap.
+
+> **Do not assume `ISO-8859-1`.** Every possible byte is a valid Latin-1
+> character, so a corrupted file decodes "successfully" into garbage instead of
+> raising. `cp1252` leaves five bytes undefined and `UTF-8` is self-validating;
+> both surface corruption that Latin-1 hides.
+
+> A file that begins with a **byte-order mark** is malformed for this format:
+> the BOM lands inside field 1 of the first record, so its Record Type is no
+> longer a bare 2-byte code.
 
 ## Reserved characters and how data is escaped
 

@@ -1,0 +1,1379 @@
+# Copyright (c) 2026 Vikram Kulkarni
+#
+# SCDIF base profile — the PUBLIC Senate CSS Data Interchange Format standard.
+#
+# Transcribed from "J-10 Senate CSS Data Interchange Format (SCDIF)", published
+# on SAM.gov. Every page footer of that document reads "Version 4 11/1/2016";
+# the "v5" in the SAM.gov filename is a posting label, not a document version.
+#
+# This profile describes ONLY what the published standard defines. Vendors and
+# offices both EXTEND the standard and OMIT parts of it, so their differences
+# belong in overlay profiles that declare `extends = "j10-v4"`:
+#
+#     extends = "j10-v4"
+#     name    = "vendor-x"
+#
+#     [[record.1F.add_field]]              # add, anchored by name
+#     name = "File Name"
+#     after = "Text"                       # or before = "...", or at = 8
+#     role = "text"
+#
+#     [[remove_field]]                     # omit a field everywhere it occurs
+#     name = "Address line 4"
+#     from = ["1B", "7A", "7I"]            # or from = "*"
+#
+#     [[record.2A.override_field]]         # change one in place
+#     name = "Status*"
+#     closed = true
+#     values = ["OPEN", "CLOSED"]
+#
+#     [[remove_record]]                    # drop a whole record type
+#     code = "7I"
+#
+# Removing a field that something else references — a ref target, a
+# discriminator, a constraint member — is rejected at load time by
+# scdif_profile.validate() rather than failing obscurely later.
+#
+# Field `name` values are VERBATIM from the spec, including its typos and
+# inconsistent casing ("Status*", "Scheduled by", "Reminder date",
+# "Phone Number, Email , or URL"). Do not tidy them: tools/check_profile.py
+# diffs this file against the PDF mechanically, and normalising a name breaks
+# that check. Where the spec reuses one name inside a record, the name is
+# suffixed to keep it unique and a `label` carries the original.
+
+name         = "j10-v4"
+title        = "Senate CSS Data Interchange Format — Attachment J-10"
+spec_version = "Version 4 11/1/2016"
+source       = "SAM.gov contract opportunity f0421f2e6b984e6da373556b3ef562f0"
+source_url   = "https://sam.gov/workspace/contract/opp/f0421f2e6b984e6da373556b3ef562f0/view"
+
+[serialization]
+#
+# WHY cp1252
+#
+# The requirement changed between revisions of the format. The older Word
+# sources say records are "variable length ASCII". The published SAM.gov PDF
+# says they "should utilize 8-bit character encoding that preserves accented
+# characters" -- a deliberate move away from 7-bit, because 7-bit ASCII cannot
+# represent a constituent named Núñez, Sepúlveda or Lindström.
+#
+# The spec never names an encoding, and SCDIF has nowhere for a producer to
+# declare one, so the choice lands here. cp1252 is the most defensible reading
+# of "8-bit": single-byte, covers Western European accents plus the euro sign,
+# and it is what Windows-based CSS vendors actually emit. It also leaves five
+# bytes undefined (0x81 0x8D 0x8F 0x90 0x9D), so some corrupted input raises
+# instead of decoding into silent garbage.
+#
+# ALTERNATIVES, and what they cost
+#
+#   utf-8         The only option that covers a genuinely multilingual
+#                 constituency -- Vietnamese, Polish, Turkish, Arabic, CJK.
+#                 Limitations: multi-byte, so arguably not "8-bit" as a 2016
+#                 document meant it; a receiver assuming single-byte will
+#                 mojibake the text (framing survives -- no UTF-8 multi-byte
+#                 sequence contains TAB, CR or LF); the 32K record cap is a
+#                 byte cap, so non-Latin text fills it faster; and because
+#                 nothing is unencodable, on_unmappable = "error" goes inert,
+#                 moving the risk from a loud local failure to a quiet remote
+#                 one. Choose it per vendor, knowingly.
+#   iso-8859-15   Latin-1 modernised for the euro. Narrower than cp1252.
+#   iso-8859-1    AVOID. Every byte is valid, so corruption is undetectable.
+#   cp850,        Legacy DOS / classic Mac exports.
+#   mac-roman
+#   cp1250/51/54  Central European / Cyrillic / Turkish -- each gains its own
+#                 region but loses the Western characters. Mutually exclusive.
+#   utf-8-sig,    REJECTED by the loader. A BOM lands inside field 1 of the
+#   utf-16/32     first record, and NUL bytes destroy the TAB/CRLF framing.
+#
+# SCOPE: one charset for the WHOLE dataset, not per file. Files within an
+# export that disagree indicate a malformed export, not two settings -- the
+# validator treats a per-file discrepancy as an error.
+#
+charset       = "cp1252"
+on_unmappable = "error"      # never silently substitute; a mangled name is a bug
+delimiter     = "\t"
+newline       = "\r\n"
+max_record    = 32768
+pad_trailing  = true         # pad every record to its full field count with TABs
+# Data fields may not contain TAB or CRLF; CRLF inside a value becomes "|".
+tab_in_value  = "space"
+crlf_in_value = "|"
+
+# ---------------------------------------------------------------------------
+# Value tables
+#
+# The status tables in the spec are deliberately EMPTY -- the body carries only
+# column headings, and the vendor must supply the values as part of its
+# conversion documentation. The rows below are the illustrative samples from
+# p.29, kept as examples only. `closed = false` on the referencing field means
+# unknown values are reported, never rejected.
+# ---------------------------------------------------------------------------
+
+[value_table.communication_status]
+description = "2A Status. Vendor-supplied; 'closed' marks work as complete."
+[[value_table.communication_status.values]]
+value = "PENDING"
+closed_flag = false
+[[value_table.communication_status.values]]
+value = "REQUEST APPROVAL"
+closed_flag = false
+[[value_table.communication_status.values]]
+value = "CLOSED"
+closed_flag = true
+
+[value_table.workflow_status]
+description = "3A Status. Vendor-supplied; 'closed' marks work as complete."
+[[value_table.workflow_status.values]]
+value = "OPEN"
+closed_flag = false
+[[value_table.workflow_status.values]]
+value = "CLOSED FAVORABLY"
+closed_flag = true
+[[value_table.workflow_status.values]]
+value = "CLOSED"
+closed_flag = true
+
+# ---------------------------------------------------------------------------
+# Code types defined by the standard.
+#
+# SPEC DEFECT: the 8A "Record Location" column lists STAFF as appearing in
+# 1D, 1F, 2A, 2D, 3A, 3D, 3F, 5C, 5D, 6A, 6D, 6E, 7A, 7C, 7D, 7E -- but the
+# format also carries staff user IDs in 6F, 7I, 7K, 7L, 7M and in 8A's own
+# field 6. Staff roles below are derived from the per-field descriptions, not
+# from that table.
+# ---------------------------------------------------------------------------
+
+[code_types]
+closed = true
+values = ["WORK", "PERS", "COM", "EVENT", "DOC", "STAFF"]
+
+# ===========================================================================
+# Category 1 — Person data
+# ===========================================================================
+
+[record.1A]
+title = "Name Data"
+root  = true
+count = "people"
+fields = [
+  { name = "Record Type", role = "literal", value = "1A" },
+  { name = "Person ID", role = "pk" },
+  { name = "Person Type", role = "enum", closed = true, values = ["AG", "CS", "MC", "OR", "PRESS", "USER"] },
+  { name = "Prefix", role = "text" },
+  { name = "First Name", role = "text" },
+  { name = "Middle Name", role = "text" },
+  { name = "Last Name", role = "text" },
+  { name = "Suffix", role = "text" },
+  { name = "Appellation", role = "text" },
+  { name = "Organization Name", role = "text" },
+  { name = "Salutation", role = "text" },
+  { name = "Date of Birth", role = "date" },
+  { name = "No Mail Flag", role = "flag" },
+  { name = "Deceased Flag", role = "flag" },
+  { name = "Spouse's Name", role = "text" },
+  { name = "Email Flag", role = "flag" },
+]
+
+[record.1B]
+title      = "Address Data"
+parent     = "1A"
+per_parent = "1..2"
+fields = [
+  { name = "Record Type", role = "literal", value = "1B" },
+  { name = "Person ID", role = "ref", to = "1A.Person ID" },
+  # Address ID is unique per person, not globally -- 2A.Address ID resolves
+  # against (Person ID, Address ID).
+  { name = "Address ID", role = "pk", qualified_by = "Person ID" },
+  { name = "Address Type", role = "enum", closed = false, values = ["BU", "HO", "IN"] },
+  { name = "Primary Flag", role = "flag" },
+  { name = "Default Address Flag", role = "flag" },
+  { name = "Title", role = "text" },
+  { name = "Organization Name", role = "text" },
+  { name = "Address line 1", role = "text" },
+  { name = "Address line 2", role = "text" },
+  { name = "Address line 3", role = "text" },
+  { name = "Address line 4", role = "text" },
+  { name = "City", role = "text" },
+  { name = "State Code", role = "id", pattern = "AA" },
+  # SPEC DEFECT: 1B calls the XXXXX-XXXX mask a "9 digit" zip; 7A.26 and
+  # 7I.26 call the identical mask "10 digit".
+  { name = "Zip Code", role = "text" },
+  { name = "Carrier Route", role = "text" },
+  { name = "County", role = "text" },
+  { name = "Country", role = "text" },
+  { name = "District", role = "text" },
+  { name = "Precinct", role = "text" },
+  { name = "No Mail Flag", role = "flag" },
+  # SPEC DEFECT: the description ends "(Note: please see attachment XXX.)" --
+  # an unfilled placeholder in the source.
+  { name = "Deliverability", role = "enum", closed = true, values = ["U", "D", "P"], nullable = true },
+]
+
+[record.1C]
+title      = "Person Codes"
+parent     = "1A"
+per_parent = "0..3"
+fields = [
+  { name = "Record Type", role = "literal", value = "1C" },
+  # The spec says this "should" match the 1A, weaker than every other FK.
+  { name = "Person ID", role = "ref", to = "1A.Person ID", severity = "warn" },
+  { name = "Person Code Type", role = "enum", closed = true, values = ["PERS", "WORK"] },
+  { name = "Code", role = "code", code_type_from = "Person Code Type" },
+]
+
+[record.1D]
+title      = "Person Text (Comments or Notes)"
+parent     = "1A"
+per_parent = "0..2"
+fields = [
+  { name = "Record Type", role = "literal", value = "1D" },
+  { name = "Person ID", role = "ref", to = "1A.Person ID" },
+  { name = "1D Sequence Number", role = "int", nullable = true },
+  { name = "Text", role = "text" },
+  { name = "Date", role = "date" },
+  { name = "Time", role = "time" },
+  { name = "User ID", role = "staff" },
+]
+
+[[record.1D.constraint]]
+type      = "required_if_null"
+field     = "1D Sequence Number"
+when_null = ["Date", "Time"]
+
+[record.1E]
+title      = "Person Phone/Email"
+parent     = "1A"
+per_parent = "2..4"
+fields = [
+  { name = "Record Type", role = "literal", value = "1E" },
+  { name = "Person ID", role = "ref", to = "1A.Person ID" },
+  { name = "Person Phone or email Type", role = "enum", closed = false, values = ["CELL", "EMAIL", "FAX", "HOME", "PAGER", "PHONE", "URL", "WORK"] },
+  { name = "Phone Number, Email , or URL", role = "text" },
+  { name = "Primary Flag", role = "flag" },
+  { name = "Invalid Flag", role = "flag" },
+]
+
+[record.1F]
+title      = "Person Attachments"
+parent     = "1A"
+per_parent = "0..1"
+fields = [
+  { name = "Record Type", role = "literal", value = "1F" },
+  { name = "Person ID", role = "ref", to = "1A.Person ID" },
+  { name = "Document Name", role = "path", nullable = true },
+  { name = "Document ID", role = "ref", to = "6A.Document ID", nullable = true },
+  { name = "User ID", role = "staff" },
+  { name = "Attached Date", role = "date" },
+  { name = "Text", role = "text" },
+]
+
+[[record.1F.constraint]]
+type   = "xor"
+fields = ["Document Name", "Document ID"]
+
+# ===========================================================================
+# Category 2 — Communication data
+# ===========================================================================
+
+[record.2A]
+title      = "Communication Data"
+parent     = "1A"
+per_parent = "12..18"
+fields = [
+  { name = "Record Type", role = "literal", value = "2A" },
+  { name = "Person ID", role = "ref", to = "1A.Person ID" },
+  { name = "Communication ID", role = "pk" },
+  { name = "Workflow ID", role = "ref", to = "3A.Workflow ID", nullable = true },
+  { name = "Workflow Person ID", role = "ref", to = "1A.Person ID", nullable = true },
+  { name = "Communication Type", role = "enum", closed = false, values = ["LETTER", "EMAIL", "PHONE", "NEWSLETTER", "POST CARD", "VISIT", "DMAIL", "NONE"] },
+  { name = "User ID", role = "staff" },
+  { name = "Approved By", role = "staff", nullable = true },
+  { name = "Status*", label = "Status", role = "enum", closed = false, value_table = "communication_status" },
+  { name = "Date In", role = "date" },
+  { name = "Date Out", role = "date", nullable = true },
+  { name = "Reminder date", role = "date", nullable = true },
+  { name = "Update Date", role = "date", nullable = true },
+  { name = "Response Type", role = "enum", closed = false, values = ["LETTER", "EMAIL"] },
+  { name = "Address ID", role = "ref", to = "1B.Address ID", qualified_by = "Person ID", nullable = true },
+  { name = "Email Address", role = "text" },
+  { name = "Household Flag", role = "flag" },
+  { name = "Household ID", role = "ref", to = "5A.Household ID", nullable = true },
+  { name = "Group Name", role = "text" },
+  { name = "Salutation", role = "text" },
+]
+
+# "'Y' if the communication was sent to a household. In this case there must
+# also be a 5B record to define the members of the household."
+[[record.2A.constraint]]
+type          = "requires_related"
+when_field    = "Household Flag"
+when_value    = "Y"
+requires      = "5B"
+matching      = "Household ID"
+
+[record.2B]
+title      = "Communication Codes"
+parent     = "2A"
+per_parent = "1..2"
+fields = [
+  { name = "Record Type", role = "literal", value = "2B" },
+  { name = "Person ID", role = "ref", to = "1A.Person ID" },
+  { name = "Communication ID", role = "ref", to = "2A.Communication ID" },
+  { name = "Communication Code", role = "code", code_type = "COM" },
+  { name = "Position", role = "enum", closed = false, values = ["PRO", "CON", "NEUTRAL", "NONE"] },
+]
+
+[record.2C]
+title      = "Communication Documents"
+parent     = "2A"
+per_parent = "1"
+fields = [
+  { name = "Record Type", role = "literal", value = "2C" },
+  { name = "Person ID", role = "ref", to = "1A.Person ID" },
+  { name = "Communication ID", role = "ref", to = "2A.Communication ID" },
+  { name = "Document Type", role = "enum", closed = false, values = ["INCOMING", "OUTGOING"] },
+  { name = "Communication Document Name", role = "path", nullable = true },
+  { name = "Communication Document ID", role = "ref", to = "6A.Document ID", nullable = true },
+  # NOT a file path: "Location of the document hardcopy (i.e., file cabinet
+  # location of the original letter)."
+  { name = "File Location", role = "text" },
+]
+
+[[record.2C.constraint]]
+type   = "xor"
+fields = ["Communication Document Name", "Communication Document ID"]
+
+[record.2D]
+title      = "Communication Text (Comments or Notes)"
+parent     = "2A"
+per_parent = "0..1"
+fields = [
+  { name = "Record Type", role = "literal", value = "2D" },
+  { name = "Person ID", role = "ref", to = "1A.Person ID" },
+  { name = "Communication ID", role = "ref", to = "2A.Communication ID" },
+  { name = "2D Sequence Number", role = "int", nullable = true },
+  { name = "Text", role = "text" },
+  { name = "Date", role = "date" },
+  { name = "Time", role = "time" },
+  { name = "User ID", role = "staff" },
+]
+
+[[record.2D.constraint]]
+type      = "required_if_null"
+field     = "2D Sequence Number"
+when_null = ["Date", "Time"]
+
+[record.2E]
+title      = "Communication Fill-in Data"
+parent     = "2A"
+per_parent = "0..2"
+fields = [
+  { name = "Record Type", role = "literal", value = "2E" },
+  { name = "Person ID", role = "ref", to = "1A.Person ID" },
+  { name = "Communication ID", role = "ref", to = "2A.Communication ID" },
+  { name = "Fill-in Field Name", role = "text" },
+  { name = "Fill-in Data", role = "text" },
+]
+
+# ===========================================================================
+# Category 3 — Workflow data
+#
+# There is no 3C, and no 3G through 3K. The spec's own prose refers to "the
+# standard 3-series records (3A-3F)" even though 3C does not exist.
+# ===========================================================================
+
+[record.3A]
+title      = "Workflow Data"
+parent     = "1A"
+per_parent = "2..5"
+fields = [
+  { name = "Record Type", role = "literal", value = "3A" },
+  { name = "Person ID", role = "ref", to = "1A.Person ID", nullable = true },
+  { name = "Workflow ID", role = "pk" },
+  { name = "Workflow Type", role = "enum", closed = false, values = ["CASE", "PROJECT", "GRANT", "FLAG", "TOUR", "INVITE", "APPROP", "ACADEMY", "INTERN"] },
+  { name = "User ID", role = "staff" },
+  { name = "Start Date", role = "date" },
+  { name = "End Date", role = "date", nullable = true },
+  { name = "Reminder date", role = "date", nullable = true },
+  { name = "Update Date", role = "date", nullable = true },
+  { name = "Workflow Description", role = "text" },
+  { name = "Status*", label = "Status", role = "enum", closed = false, value_table = "workflow_status" },
+]
+
+[record.3B]
+title      = "Workflow Codes"
+parent     = "3A"
+per_parent = "0..2"
+fields = [
+  { name = "Record Type", role = "literal", value = "3B" },
+  { name = "Person ID", role = "ref", to = "1A.Person ID", nullable = true },
+  { name = "Workflow ID", role = "ref", to = "3A.Workflow ID" },
+  { name = "Workflow Code", role = "code", code_type = "WORK" },
+]
+
+[record.3D]
+title      = "Workflow Text (Comments or Notes)/Action Histories"
+parent     = "3A"
+per_parent = "1..3"
+fields = [
+  { name = "Record Type", role = "literal", value = "3D" },
+  { name = "Person ID", role = "ref", to = "1A.Person ID", nullable = true },
+  { name = "Workflow ID", role = "ref", to = "3A.Workflow ID" },
+  { name = "3D Sequence Number", role = "int", nullable = true },
+  { name = "Text", role = "text" },
+  { name = "Date", role = "date" },
+  { name = "Time", role = "time" },
+  { name = "User ID", role = "staff" },
+]
+
+[[record.3D.constraint]]
+type      = "required_if_null"
+field     = "3D Sequence Number"
+when_null = ["Date", "Time"]
+
+[record.3E]
+title      = "Workflow Parties"
+parent     = "3A"
+per_parent = "0..1"
+fields = [
+  { name = "Record Type", role = "literal", value = "3E" },
+  { name = "Person ID", role = "ref", to = "1A.Person ID", nullable = true },
+  { name = "Workflow ID", role = "ref", to = "3A.Workflow ID" },
+  { name = "Party ID", role = "ref", to = "1A.Person ID" },
+]
+
+[record.3F]
+title      = "Workflow Attachments"
+parent     = "3A"
+per_parent = "0..1"
+fields = [
+  { name = "Record Type", role = "literal", value = "3F" },
+  { name = "Person ID", role = "ref", to = "1A.Person ID", nullable = true },
+  { name = "Workflow ID", role = "ref", to = "3A.Workflow ID" },
+  { name = "Document Name", role = "path", nullable = true },
+  { name = "Document ID", role = "ref", to = "6A.Document ID", nullable = true },
+  { name = "User ID", role = "staff" },
+  { name = "Attached Date", role = "date" },
+  { name = "Text", role = "text" },
+]
+
+[[record.3F.constraint]]
+type   = "xor"
+fields = ["Document Name", "Document ID"]
+
+[record.3L]
+title      = "Additional Workflow Data"
+parent     = "3A"
+per_parent = "0..5"
+fields = [
+  { name = "Record Type", role = "literal", value = "3L" },
+  { name = "Person ID", role = "ref", to = "1A.Person ID", nullable = true },
+  { name = "Workflow ID", role = "ref", to = "3A.Workflow ID" },
+  { name = "Workflow Type", role = "enum", closed = false, values = ["CASE", "PROJECT", "GRANT", "FLAG", "TOUR", "INVITE", "APPROP", "ACADEMY", "INTERN"] },
+  { name = "Field Name", role = "text" },
+  { name = "Field Value", role = "text" },
+]
+
+# "Must be the same as the Workflow Type provided in the associated 3A record."
+[[record.3L.constraint]]
+type         = "equals_parent"
+field        = "Workflow Type"
+parent_field = "3A.Workflow Type"
+
+# ===========================================================================
+# Category 5 — Household data
+# ===========================================================================
+
+[record.5A]
+title = "Household Name Data"
+root  = true
+count = "people/10"
+fields = [
+  { name = "Record Type", role = "literal", value = "5A" },
+  { name = "Household ID", role = "pk" },
+  { name = "Household Name", role = "text" },
+  { name = "Household Salutation", role = "text" },
+]
+
+[record.5B]
+title      = "Household Member Data"
+parent     = "5A"
+# The spec says there WILL be multiple 5B records, one per member -- mandatory,
+# unlike every other "there may be multiple" record.
+per_parent = "1..5"
+required   = true
+fields = [
+  { name = "Record Type", role = "literal", value = "5B" },
+  { name = "Household ID", role = "ref", to = "5A.Household ID" },
+  { name = "Person ID", role = "ref", to = "1A.Person ID" },
+  { name = "Primary Contact Flag", role = "flag" },
+]
+
+[record.5C]
+title      = "Household Attachments"
+parent     = "5A"
+per_parent = "0..1"
+fields = [
+  { name = "Record Type", role = "literal", value = "5C" },
+  { name = "Household ID", role = "ref", to = "5A.Household ID" },
+  { name = "Document Name", role = "path", nullable = true },
+  { name = "Document ID", role = "ref", to = "6A.Document ID", nullable = true },
+  { name = "User ID", role = "staff" },
+  { name = "Attached Date", role = "date" },
+  { name = "Text", role = "text" },
+]
+
+[[record.5C.constraint]]
+type   = "xor"
+fields = ["Document Name", "Document ID"]
+
+[record.5D]
+title      = "Household Text (Comments or Notes)"
+parent     = "5A"
+per_parent = "0..1"
+fields = [
+  { name = "Record Type", role = "literal", value = "5D" },
+  { name = "Household ID", role = "ref", to = "5A.Household ID" },
+  { name = "5D Sequence Number", role = "int", nullable = true },
+  { name = "Text", role = "text" },
+  { name = "Date", role = "date" },
+  { name = "Time", role = "time" },
+  { name = "User ID", role = "staff" },
+]
+
+[[record.5D.constraint]]
+type      = "required_if_null"
+field     = "5D Sequence Number"
+when_null = ["Date", "Time"]
+
+# ===========================================================================
+# Category 6 — Form Letter / Document Library data
+# ===========================================================================
+
+[record.6A]
+title = "Form Letter/Document Library Data"
+root  = true
+count = "people/10"
+fields = [
+  { name = "Record Type", role = "literal", value = "6A" },
+  { name = "Document ID", role = "pk" },
+  { name = "Version", role = "int" },
+  { name = "Document Grouping ID", role = "id" },
+  { name = "Document Type", role = "enum", closed = true, values = ["FORM", "DOC"] },
+  { name = "Document Display Name", role = "text" },
+  { name = "Document Description", role = "text" },
+  { name = "Document Name", role = "path" },
+  { name = "Created By", role = "staff" },
+  { name = "Revised By", role = "staff", nullable = true },
+  { name = "Approved By", role = "staff", nullable = true },
+  { name = "Creation Date", role = "date" },
+  { name = "Revision Date", role = "date", nullable = true },
+  { name = "Last Used Date", role = "date", nullable = true },
+  { name = "Status", role = "enum", closed = false, values = ["Draft", "Approved"] },
+  { name = "Inactive Flag", role = "flag" },
+  # A display path shown to the user ("\FY16 Appropriation Requests\Education\"),
+  # NOT a physical location -- must never be resolved on disk.
+  { name = "Virtual Directory", role = "vpath" },
+]
+
+[record.6B]
+title      = "Form Letter/Document Library Fill-in Data"
+parent     = "6A"
+per_parent = "0..3"
+fields = [
+  { name = "Record Type", role = "literal", value = "6B" },
+  { name = "Document ID", role = "ref", to = "6A.Document ID" },
+  { name = "Fill-in Field Name", role = "text" },
+]
+
+[record.6C]
+title      = "Form Letter/Document Library Code Data"
+parent     = "6A"
+per_parent = "0..2"
+fields = [
+  { name = "Record Type", role = "literal", value = "6C" },
+  { name = "Document ID", role = "ref", to = "6A.Document ID" },
+  { name = "Code Type", role = "enum", closed = true, values = ["WORK", "COM", "DOC"] },
+  { name = "Code", role = "code", code_type_from = "Code Type" },
+]
+
+# Real exports frequently transpose these two columns; the validator detects it
+# rather than reporting every row as an unresolved code.
+[[record.6C.constraint]]
+type   = "swappable"
+fields = ["Code Type", "Code"]
+
+[record.6D]
+title      = "Form Letter/Document Library Attachments"
+parent     = "6A"
+per_parent = "0..1"
+fields = [
+  { name = "Record Type", role = "literal", value = "6D" },
+  { name = "Document ID", role = "ref", to = "6A.Document ID" },
+  { name = "Document Name", role = "path" },
+  { name = "User ID", role = "staff" },
+  { name = "Attached Date", role = "date" },
+  { name = "Text", role = "text" },
+  { name = "Form Letter Attachment Flag", role = "flag" },
+]
+
+[record.6E]
+title      = "Form Letter/Document Library Text (Comments or Notes)"
+parent     = "6A"
+per_parent = "0..1"
+fields = [
+  { name = "Record Type", role = "literal", value = "6E" },
+  { name = "Document ID", role = "ref", to = "6A.Document ID" },
+  { name = "6E Sequence Number", role = "int", nullable = true },
+  { name = "Text", role = "text" },
+  { name = "Date", role = "date" },
+  { name = "Time", role = "time" },
+  { name = "User ID", role = "staff" },
+]
+
+[[record.6E.constraint]]
+type      = "required_if_null"
+field     = "6E Sequence Number"
+when_null = ["Date", "Time"]
+
+[record.6F]
+title      = "Form Letter/Document Library Owner Data"
+parent     = "6A"
+per_parent = "1"
+fields = [
+  { name = "Record Type", role = "literal", value = "6F" },
+  { name = "Document ID", role = "ref", to = "6A.Document ID" },
+  { name = "Owned By", role = "staff" },
+]
+
+# ===========================================================================
+# Category 7 — Schedule data
+#
+# There is no 7G. Records 7I-7N are adjuncts to 7H (the recurring series
+# definition) and mirror the 7A-7F event records.
+# ===========================================================================
+
+[record.7A]
+title = "Schedule/Event Data"
+root  = true
+count = "people/10"
+fields = [
+  { name = "Record Type", role = "literal", value = "7A" },
+  { name = "Event ID", role = "pk" },
+  { name = "Recurrence ID", role = "ref", to = "7H.Recurrence ID", nullable = true },
+  { name = "Event Description", role = "text" },
+  # AMBIGUOUS IN THE SPEC: the description reads "Contact info for the
+  # requester/organizer (name, phone, etc.)" yet also requires a matching 1A.
+  # Modelled as a reference here, matching the existing validator; note that
+  # 7I.Contact is free text. Resolve deliberately before Phase 2.
+  { name = "Contact", role = "ref", to = "1A.Person ID", nullable = true },
+  { name = "County", role = "text" },
+  { name = "Organization", role = "text" },
+  { name = "Start Date", role = "date" },
+  { name = "Start Time", role = "time" },
+  { name = "End Date", role = "date" },
+  { name = "End Time", role = "time" },
+  { name = "Time Zone", role = "enum", closed = false, values = ["EST", "CST", "MST", "PST"] },
+  { name = "Location", role = "text" },
+  { name = "Status", role = "enum", closed = false, values = ["Pending", "Approved", "Tentative", "Declined"] },
+  { name = "Private Flag", role = "flag" },
+  { name = "Scheduled Date", role = "date" },
+  { name = "Scheduled by", role = "staff" },
+  { name = "Revision Date", role = "date", nullable = true },
+  { name = "Revised By", role = "staff", nullable = true },
+  { name = "Address line 1", role = "text" },
+  { name = "Address line 2", role = "text" },
+  { name = "Address line 3", role = "text" },
+  { name = "Address line 4", role = "text" },
+  { name = "City", role = "text" },
+  { name = "State Code", role = "id", pattern = "AA" },
+  { name = "Zip Code", role = "text" },
+  { name = "Country", role = "text" },
+]
+
+[record.7B]
+title      = "Event Code Data"
+parent     = "7A"
+per_parent = "0..2"
+fields = [
+  { name = "Record Type", role = "literal", value = "7B" },
+  { name = "Event ID", role = "ref", to = "7A.Event ID" },
+  { name = "Event Code", role = "code", code_type = "EVENT" },
+]
+
+[record.7C]
+title      = "Event Participant Data"
+parent     = "7A"
+per_parent = "0..3"
+fields = [
+  { name = "Record Type", role = "literal", value = "7C" },
+  { name = "Event ID", role = "ref", to = "7A.Event ID" },
+  { name = "Participant Type", role = "enum", closed = true, values = ["STAFF", "PERSON"] },
+  { name = "Participant ID", role = "ref", discriminator = "Participant Type", targets = { PERSON = "1A.Person ID", STAFF = "8A.Code" } },
+]
+
+[record.7D]
+title      = "Event Attachments"
+parent     = "7A"
+per_parent = "0..1"
+fields = [
+  { name = "Record Type", role = "literal", value = "7D" },
+  { name = "Event ID", role = "ref", to = "7A.Event ID" },
+  { name = "Document Name", role = "path", nullable = true },
+  { name = "Document ID", role = "ref", to = "6A.Document ID", nullable = true },
+  { name = "User ID", role = "staff" },
+  { name = "Attached Date", role = "date" },
+  { name = "Text", role = "text" },
+]
+
+[[record.7D.constraint]]
+type   = "xor"
+fields = ["Document Name", "Document ID"]
+
+[record.7E]
+title      = "Event Text (Comments or Notes)"
+parent     = "7A"
+per_parent = "0..1"
+fields = [
+  { name = "Record Type", role = "literal", value = "7E" },
+  { name = "Event ID", role = "ref", to = "7A.Event ID" },
+  { name = "7E Sequence Number", role = "int", nullable = true },
+  { name = "Text", role = "text" },
+  { name = "Date", role = "date" },
+  { name = "Time", role = "time" },
+  { name = "User ID", role = "staff" },
+]
+
+[[record.7E.constraint]]
+type      = "required_if_null"
+field     = "7E Sequence Number"
+when_null = ["Date", "Time"]
+
+[record.7F]
+title      = "Event Associated Workflows"
+parent     = "7A"
+per_parent = "0..1"
+fields = [
+  { name = "Record Type", role = "literal", value = "7F" },
+  { name = "Event ID", role = "ref", to = "7A.Event ID" },
+  { name = "Workflow ID", role = "ref", to = "3A.Workflow ID" },
+]
+
+[record.7H]
+title = "Recurring Series Definition Data"
+root  = true
+count = "people/50"
+fields = [
+  { name = "Record Type", role = "literal", value = "7H" },
+  { name = "Recurrence ID", role = "pk" },
+  { name = "Start Series Date", role = "date" },
+  { name = "End Series Date", role = "date" },
+  { name = "Recurrence Type", role = "enum", closed = true, values = ["DAILY", "WEEKLY", "MONTHLY", "YEARLY"] },
+  # A dash-delimited composite whose arity depends on Recurrence Type:
+  #   DAILY   one part   "1" | "2" | ... | "weekdays" | "weekenddays"
+  #   WEEKLY  two parts  <interval>-<dayofweek>
+  #   MONTHLY three      <interval>-<day 1..31|last>-<sunday..saturday|day|weekday|weekendday>
+  #   YEARLY  four       as MONTHLY, plus -<january..december>
+  { name = "Recurrence Interval", role = "text", schema_from = "Recurrence Type" },
+]
+
+[record.7I]
+title      = "Recurring Series Source Data"
+parent     = "7H"
+per_parent = "1"
+fields = [
+  { name = "Record Type", role = "literal", value = "7I" },
+  { name = "Recurrence ID", role = "ref", to = "7H.Recurrence ID" },
+  # Three fields are literally named "Not used" in the spec -- they are the
+  # positional slots for 7A's Recurrence ID, Start Date and End Date. Suffixed
+  # here because roles reference fields by name.
+  { name = "Not used 1", label = "Not used", role = "unused" },
+  { name = "Event Description", role = "text" },
+  # Free text here, unlike 7A.Contact. See the note on 7A.
+  { name = "Contact", role = "text" },
+  { name = "County", role = "text" },
+  { name = "Organization", role = "text" },
+  { name = "Not used 2", label = "Not used", role = "unused" },
+  { name = "Start Time", role = "time" },
+  { name = "Not used 3", label = "Not used", role = "unused" },
+  { name = "End Time", role = "time" },
+  { name = "Time Zone", role = "enum", closed = false, values = ["EST", "CST", "MST", "PST"] },
+  { name = "Location", role = "text" },
+  { name = "Status", role = "enum", closed = false, values = ["Pending", "Approved", "Tentative", "Declined"] },
+  { name = "Private Flag", role = "flag" },
+  { name = "Scheduled Date", role = "date" },
+  { name = "Scheduled by", role = "staff" },
+  { name = "Revision Date", role = "date", nullable = true },
+  { name = "Revised By", role = "staff", nullable = true },
+  { name = "Address line 1", role = "text" },
+  { name = "Address line 2", role = "text" },
+  { name = "Address line 3", role = "text" },
+  { name = "Address line 4", role = "text" },
+  { name = "City", role = "text" },
+  { name = "State Code", role = "id", pattern = "AA" },
+  { name = "Zip Code", role = "text" },
+  { name = "Country", role = "text" },
+]
+
+[record.7J]
+title      = "Recurring Series Code Data"
+parent     = "7H"
+per_parent = "0..2"
+fields = [
+  { name = "Record Type", role = "literal", value = "7J" },
+  { name = "Recurrence ID", role = "ref", to = "7H.Recurrence ID" },
+  { name = "Event Code", role = "code", code_type = "EVENT" },
+]
+
+[record.7K]
+title      = "Recurring Series Participant Data"
+parent     = "7H"
+per_parent = "1..3"
+fields = [
+  { name = "Record Type", role = "literal", value = "7K" },
+  { name = "Recurrence ID", role = "ref", to = "7H.Recurrence ID" },
+  { name = "Participant Type", role = "enum", closed = true, values = ["STAFF", "PERSON"] },
+  { name = "Participant ID", role = "ref", discriminator = "Participant Type", targets = { PERSON = "1A.Person ID", STAFF = "8A.Code" } },
+]
+
+[record.7L]
+title      = "Recurring Series Attachments"
+parent     = "7H"
+per_parent = "0..1"
+fields = [
+  { name = "Record Type", role = "literal", value = "7L" },
+  { name = "Recurrence ID", role = "ref", to = "7H.Recurrence ID" },
+  { name = "Document Name", role = "path", nullable = true },
+  { name = "Document ID", role = "ref", to = "6A.Document ID", nullable = true },
+  { name = "User ID", role = "staff" },
+  { name = "Attached Date", role = "date" },
+  { name = "Text", role = "text" },
+]
+
+[[record.7L.constraint]]
+type   = "xor"
+fields = ["Document Name", "Document ID"]
+
+[record.7M]
+title      = "Recurring Series Text (Comments or Notes)"
+parent     = "7H"
+per_parent = "0..1"
+fields = [
+  { name = "Record Type", role = "literal", value = "7M" },
+  { name = "Recurrence ID", role = "ref", to = "7H.Recurrence ID" },
+  { name = "7M Sequence Number", role = "int", nullable = true },
+  { name = "Text", role = "text" },
+  { name = "Date", role = "date" },
+  { name = "Time", role = "time" },
+  { name = "User ID", role = "staff" },
+]
+
+[[record.7M.constraint]]
+type      = "required_if_null"
+field     = "7M Sequence Number"
+when_null = ["Date", "Time"]
+
+[record.7N]
+title      = "Recurring Series Associated Workflows"
+parent     = "7H"
+per_parent = "0..1"
+fields = [
+  { name = "Record Type", role = "literal", value = "7N" },
+  { name = "Recurrence ID", role = "ref", to = "7H.Recurrence ID" },
+  { name = "Workflow ID", role = "ref", to = "3A.Workflow ID" },
+]
+
+# ===========================================================================
+# Category 8 — Code tables
+#
+# 8A is the hub: every `code` and `staff` role anywhere in the format resolves
+# to an 8A row. Its key is the pair (Code Type, Code).
+# ===========================================================================
+
+[record.8A]
+title   = "Code Table Data"
+root    = true
+derived = true    # populated from the codes and staff IDs referenced elsewhere
+fields = [
+  { name = "Record Type", role = "literal", value = "8A" },
+  { name = "Code Type", role = "enum", closed = true, values = ["WORK", "PERS", "COM", "EVENT", "DOC", "STAFF"] },
+  { name = "Code", role = "pk", qualified_by = "Code Type" },
+  # "If the code description is not present in the source data, the value of
+  # the code itself shall be repeated in this field."
+  { name = "Code Description", role = "text" },
+  { name = "Inactive Flag", role = "flag" },
+  # Self-referential: an 8A row may point at the STAFF row for its owner.
+  { name = "User ID", role = "staff", nullable = true },
+]
+
+# =========================================================================
+# Field prose for the skill generator (tools/build_skill.py).
+#
+# Kept apart from the field arrays above because those are already one
+# inline table per line; folding 160-character sentences into them would
+# make the schema unreadable. Keys are field names, so these survive a
+# field moving position. Underscore keys carry record-level prose.
+# =========================================================================
+
+[category.1]
+name = "Person Data"
+intro = "A person (or organization) is a `1A` record plus any number of related 1x records, all sharing the same **Person ID**."
+
+[category.2]
+name = "Communication Data"
+intro = "A communication is any contact between a person and the office (a constituent's phone call, an outgoing mailing, etc.). Workflow \"action history\" is **not** here — that lives in `3D`."
+
+[category.3]
+name = "Workflow Data"
+intro = "Office business processes not defined elsewhere: casework (constituent requests for help with a federal agency), flag requests, tour requests, etc. (There is no `3C`.)"
+
+[category.5]
+name = "Household Data"
+
+[category.6]
+name = "Form Letter / Document Library Data"
+intro = "The office's library of reusable form letters and documents (typically with metadata). Incoming email, incoming correspondence images, and ad-hoc outgoing mail are **not** part of the library."
+
+[category.7]
+name = "Schedule Data"
+intro = "Events (`7A`–`7F`) and recurring series (`7H`–`7N`). (There is no `7G`.) The `7I`–`7N` records are adjuncts to the `7H` recurring-series definition."
+
+[category.8]
+name = "Code Table Data"
+
+[desc.1A]
+_mult = "one per person"
+"Record Type" = "<code>1A</code>"
+"Person ID" = "Unique ID identifying the person. The key referenced by all other person records."
+"Person Type" = "Code for the kind of person — see <strong>Person Type Values</strong>."
+"Prefix" = "e.g. \"Mr.\", \"Mrs.\", \"The Honorable\"."
+"Middle Name" = "Middle name or initial."
+"Suffix" = "e.g. \"Jr.\""
+"Appellation" = "e.g. \"MD\"."
+"Organization Name" = "Used if the record is for an organization, not an individual."
+"Salutation" = "Preferred salutation, e.g. \"Bob\" or \"Senator Jones\"."
+"Date of Birth" = "<code>YYYYMMDD</code>."
+"No Mail Flag" = "\"Y\" if the person has requested no mail to any of their addresses."
+"Deceased Flag" = "\"Y\" if the person is deceased."
+"Email Flag" = "\"Y\" if the person's preferred communication method is email."
+
+[desc.1B]
+"Address line 1" = "Street address. Lines 1–4 are used as needed."
+"Address line 2" = "Continuation of the street address."
+"Address line 3" = "Continuation of the street address."
+"Address line 4" = "Continuation of the street address."
+_mult = "multiple per person, one per address"
+"Record Type" = "<code>1B</code>"
+"Person ID" = "Must match the Person ID of the associated 1A."
+"Address ID" = "Numeric ID/sequence identifying this address."
+"Address Type" = "Code for the address kind — see <strong>Address Type Values</strong>."
+"Primary Flag" = "\"Y\" if this is the primary address <em>of this type</em>."
+"Default Address Flag" = "\"Y\" if this is the person's default mailing address."
+"Title" = "Title tied to an org/business address, e.g. \"CEO\"."
+"Organization Name" = "Org/business name when a person's business address."
+"State Code" = "2-letter, e.g. \"VA\", \"DC\", \"MD\"."
+"Zip Code" = "<code>XXXXX-XXXX</code> (9-digit) or <code>XXXXX</code> (5-digit); for international, the country's zip."
+"Country" = "For international addresses."
+"District" = "Congressional district."
+"No Mail Flag" = "\"Y\" if no mail should go to this address."
+"Deliverability" = "\"U\" undeliverable, \"D\" deliverable, \"P\" possibly deliverable, NULL = not verified."
+
+[desc.1C]
+_mult = "multiple per person"
+"Record Type" = "<code>1C</code>"
+"Person ID" = "Should match the associated 1A."
+"Person Code Type" = "Type of code in field 4 — see <strong>Person Code Type Values</strong> (PERS, WORK). The same type may repeat."
+"Code" = "A code describing the person/agency. <strong>Must have a matching 8A</strong> record for this person/workflow code."
+
+[desc.1D]
+_mult = "multiple per person"
+"Record Type" = "<code>1D</code>"
+"Person ID" = "Must match the associated 1A."
+"1D Sequence Number" = "Orders the 1D records for a person. Required if Date (5) and Time (6) are NULL."
+"Text" = "Freeform comments/notes about the person."
+"Date" = "<code>YYYYMMDD</code>."
+"Time" = "<code>HH:MM:SS</code>."
+"User ID" = "Staffer who entered the text. <strong>Must have a matching 8A</strong> staff record."
+
+[desc.1E]
+_mult = "multiple per person"
+"Record Type" = "<code>1E</code>"
+"Person ID" = "Must match the associated 1A."
+"Person Phone or email Type" = "Type code — see <strong>Person Phone/Email Type Values</strong>. May repeat."
+"Phone Number, Email , or URL" = "The value."
+"Primary Flag" = "\"Y\" if primary for this type."
+"Invalid Flag" = "\"Y\" if marked invalid/undeliverable."
+
+[desc.1F]
+_mult = "multiple per person"
+"Record Type" = "<code>1F</code>"
+"Person ID" = "Must match the associated 1A."
+"Document Name" = "For files <strong>not</strong> in the document library: the path-qualified file location."
+"Document ID" = "For files <strong>in</strong> the library: must match a 6A Document ID."
+"User ID" = "Staffer who attached it. <strong>Must have a matching 8A</strong> staff record."
+"Attached Date" = "<code>YYYYMMDD</code>."
+"Text" = "Comments/notes about the attachment."
+
+[desc.2A]
+_mult = "multiple per person"
+"Record Type" = "<code>2A</code>"
+"Person ID" = "Must match the associated 1A."
+"Communication ID" = "Unique ID for the communication."
+"Workflow ID" = "Matches a 3A Workflow ID; NULL if not tied to a workflow."
+"Workflow Person ID" = "Matches the 3A's Person ID; NULL if not tied to a workflow."
+"Communication Type" = "Type/method, e.g. \"LETTER\", \"EMAIL\", \"PHONE\", \"NEWSLETTER\", \"POST CARD\", \"VISIT\", \"DMAIL\", \"NONE\". <strong>Non-exhaustive — examples only, no closed list.</strong>"
+"User ID" = "Staffer who handled it. <strong>Must have a matching 8A</strong> staff record."
+"Approved By" = "Approving staffer's User ID; NULL if no approval required/granted. <strong>8A</strong> staff record."
+"Status*" = "Communication status — all possible values documented; see <strong>Communication Status Values</strong>."
+"Date In" = "Received date <code>YYYYMMDD</code>."
+"Date Out" = "Completed date <code>YYYYMMDD</code>."
+"Reminder date" = "<code>YYYYMMDD</code>."
+"Update Date" = "Last-updated date <code>YYYYMMDD</code>."
+"Response Type" = "Reply method, e.g. \"LETTER\", \"EMAIL\". <strong>Non-exhaustive — examples only, no closed list.</strong>"
+"Address ID" = "Matches the 1B Address ID the communication was sent to."
+"Email Address" = "Email it was sent to."
+"Household Flag" = "\"Y\" if sent to a household (then a 5B must define members)."
+"Household ID" = "The 5A household; <strong>must have a matching 5A</strong>."
+"Group Name" = "The group/batch this communication is part of."
+"Salutation" = "Salutation used."
+
+[desc.2B]
+_mult = "multiple per communication"
+"Record Type" = "<code>2B</code>"
+"Person ID" = "Must match the associated 1A."
+"Communication ID" = "Must match the associated 2A."
+"Communication Code" = "Subject/interest code (e.g. \"TAXES\", \"GUNCTRL\"). <strong>Must have a matching 8A</strong>."
+"Position" = "Constituent's position on the subject, e.g. \"PRO\", \"CON\", \"NEUTRAL\", \"NONE\". <strong>Non-exhaustive — examples only, no closed list.</strong>"
+
+[desc.2C]
+_mult = "multiple per communication"
+_notes = ["**Observed deviation:** in some exports, an *incoming* document's file name", "appears in field 7 (File Location) with field 8 (File Name) omitted/trimmed,", "rather than in field 8 as documented. When reading `2C`, allow for the file", "name to surface in either field 7 or field 8."]
+"Record Type" = "<code>2C</code>"
+"Person ID" = "Must match the associated 1A."
+"Communication ID" = "Must match the associated 2A."
+"Document Type" = "INCOMING / OUTGOING / AT_INn / AT_OUTn — see <strong>Document Type Values</strong>."
+"Communication Document Name" = "Path-qualified file name; NULL if the doc is in the library (then use field 6)."
+"Communication Document ID" = "Matches a 6A Document ID; NULL if not in the library (then use field 5)."
+"File Location" = "Physical hardcopy location (e.g. file-cabinet location of the original)."
+
+[desc.2D]
+_mult = "multiple per communication"
+"Record Type" = "<code>2D</code>"
+"Person ID" = "Must match the associated 1A."
+"Communication ID" = "Must match the associated 2A."
+"2D Sequence Number" = "Orders 2D records; required if Date (6) and Time (7) are NULL."
+"Text" = "Freeform comments/notes about the communication."
+"Date" = "<code>YYYYMMDD</code>."
+"Time" = "<code>HH:MM:SS</code>."
+"User ID" = "Staffer who entered it. <strong>8A</strong> staff record."
+
+[desc.2E]
+_mult = "multiple per communication, one per fill-in field"
+_desc = "User-defined fill-in (variable text insert) values used in a letter sent to a person. May be stored in the letter itself or here."
+"Record Type" = "<code>2E</code>"
+"Person ID" = "Must match the associated 1A."
+"Communication ID" = "Must match the associated 2A."
+"Fill-in Field Name" = "Name of the fill-in field as it appears in the document."
+"Fill-in Data" = "Text inserted in place of the fill-in field."
+
+[desc.3A]
+_mult = "multiple per person"
+"Record Type" = "<code>3A</code>"
+"Person ID" = "The person the workflow is about; matches 1A. NULL if no person is associated."
+"Workflow ID" = "Unique ID for the workflow."
+"Workflow Type" = "Code for the process — see <strong>Workflow Type Values</strong>."
+"User ID" = "Staffer who handled it. <strong>8A</strong> staff record."
+"Start Date" = "Initiated <code>YYYYMMDD</code>."
+"End Date" = "Completed <code>YYYYMMDD</code>."
+"Reminder date" = "<code>YYYYMMDD</code>."
+"Update Date" = "Last-updated <code>YYYYMMDD</code>."
+"Workflow Description" = "Freeform, e.g. \"Veteran benefits inquiry\"."
+"Status*" = "Workflow status — all possible values documented; see <strong>Workflow Status Values</strong> (carries Closed-Flag meaning)."
+
+[desc.3B]
+_mult = "multiple per workflow"
+"Record Type" = "<code>3B</code>"
+"Person ID" = "Matches 3A's Person ID; NULL if none."
+"Workflow ID" = "Matches the associated 3A."
+"Workflow Code" = "e.g. \"VET\", \"SOCSEC\", \"RAILROAD RETIREMENT\", \"IMMIGRATION\". <strong>Must have a matching 8A</strong>."
+
+[desc.3D]
+_mult = "multiple per workflow"
+"Record Type" = "<code>3D</code>"
+"Person ID" = "Matches 3A's Person ID; NULL if none."
+"Workflow ID" = "Matches the associated 3A."
+"3D Sequence Number" = "Orders 3D records; required if Date (6) and Time (7) are NULL."
+"Text" = "Freeform comments/notes, or action-history detail about the workflow."
+"Date" = "<code>YYYYMMDD</code>."
+"Time" = "<code>HH:MM:SS</code>."
+"User ID" = "Staffer who entered it. <strong>8A</strong> staff record."
+
+[desc.3E]
+_mult = "multiple per workflow"
+"Record Type" = "<code>3E</code>"
+"Person ID" = "The person the workflow is about; matches 3A. NULL if none."
+"Workflow ID" = "Matches the associated 3A."
+"Party ID" = "Person ID of a party (incl. agencies) interested in the workflow. <strong>Must have a matching 1A</strong>."
+
+[desc.3F]
+_mult = "multiple per workflow"
+"Record Type" = "<code>3F</code>"
+"Person ID" = "Matches 3A's Person ID; NULL if none."
+"Workflow ID" = "Matches the associated 3A."
+"Document Name" = "For files <strong>not</strong> in the library: path-qualified location."
+"Document ID" = "For files <strong>in</strong> the library: matches a 6A Document ID."
+"User ID" = "Staffer who attached it. <strong>8A</strong> staff record."
+"Attached Date" = "<code>YYYYMMDD</code>."
+"Text" = "Comments/notes about the attachment."
+
+[desc.3L]
+_mult = "multiple per workflow"
+_desc = "A continuation of 3A used to transmit **workflow-type-specific** fields (both out-of-the-box and custom/user-defined). One 3L per extra field. See `additional-requirements.md` for the documented field sets per workflow type."
+"Record Type" = "<code>3L</code>"
+"Person ID" = "Matches 3A's Person ID; NULL if none."
+"Workflow ID" = "Matches the associated 3A."
+"Workflow Type" = "Must match the 3A's Workflow Type for this workflow."
+"Field Name" = "Name of the additional field."
+"Field Value" = "Value of the additional field."
+
+[desc.5A]
+_mult = "one per household"
+"Record Type" = "<code>5A</code>"
+"Household ID" = "Unique ID for the household."
+"Household Name" = "e.g. \"The Smith Family\"."
+"Household Salutation" = "e.g. \"Smith Family\"."
+
+[desc.5B]
+_mult = "multiple per household, one per member"
+"Record Type" = "<code>5B</code>"
+"Household ID" = "Matches the associated 5A."
+"Person ID" = "A member; <strong>must have a matching 1A</strong>."
+"Primary Contact Flag" = "\"Y\" if head of household / primary contact."
+
+[desc.5C]
+_mult = "multiple per household"
+"Record Type" = "<code>5C</code>"
+"Household ID" = "Matches the associated 5A."
+"Document Name" = "For files <strong>not</strong> in the library: path-qualified location."
+"Document ID" = "For files <strong>in</strong> the library: matches a 6A Document ID."
+"User ID" = "Staffer who attached it. <strong>8A</strong> staff record."
+"Attached Date" = "<code>YYYYMMDD</code>."
+"Text" = "Comments/notes."
+
+[desc.5D]
+_mult = "multiple per household"
+"Record Type" = "<code>5D</code>"
+"Household ID" = "Matches the associated 5A."
+"5D Sequence Number" = "Orders 5D records; required if Date (5) and Time (6) are NULL."
+"Text" = "Freeform comments/notes."
+"Date" = "<code>YYYYMMDD</code>."
+"Time" = "<code>HH:MM:SS</code>."
+"User ID" = "Staffer who entered it. <strong>8A</strong> staff record."
+
+[desc.6A]
+_mult = "one per document version"
+"Record Type" = "<code>6A</code>"
+"Document ID" = "Unique ID for this form letter/document. The key referenced by all other 6x records and by attachment fields elsewhere."
+"Version" = "Version of the document (e.g. 1, 2, 3)."
+"Document Grouping ID" = "Links multiple versions of the same document."
+"Document Type" = "The type of document/file."
+"Document Display Name" = "Name the user sees. Required for all 6A."
+"Document Description" = "Freeform description."
+"Document Name" = "Path-qualified file name of this version, e.g. <code>/docs/newsltrs/oct99nl.doc</code>."
+"Created By" = "Staffer who created this version. <strong>8A</strong> staff record."
+"Revised By" = "Staffer who last revised it. <strong>8A</strong> staff record."
+"Approved By" = "Approving staffer; NULL if no approval required/granted. <strong>8A</strong> staff record."
+"Creation Date" = "<code>YYYYMMDD</code>."
+"Revision Date" = "Last revision <code>YYYYMMDD</code>."
+"Last Used Date" = "Last used/assigned <code>YYYYMMDD</code>."
+"Status" = "e.g. Draft, Approved. <strong>Non-exhaustive — examples only, no closed list.</strong>"
+"Inactive Flag" = "\"Y\" if this version is inactive (used before, but content now out of date)."
+"Virtual Directory" = "The directory path the user sees, e.g. <code>\\FY16 Appropriation Requests\\Education\\</code>."
+
+[desc.6B]
+_mult = "multiple per document, one per fill-in"
+"Record Type" = "<code>6B</code>"
+"Document ID" = "Matches the associated 6A."
+"Fill-in Field Name" = "Name of the fill-in field as it appears in the document."
+
+[desc.6C]
+_mult = "multiple per document"
+_desc = "Associates a document with workflow, communication, or document codes."
+_notes = ["**Observed deviation:** some exports populate these two columns in the reverse", "order — the **Code** in field 3 and the **Code Type** in field 4 (e.g.", "`OUTREACH | COM` instead of `COM | OUTREACH`). When reading `6C`, determine", "which column is which by checking which value is a known Code Type rather than", "trusting position."]
+"Record Type" = "<code>6C</code>"
+"Document ID" = "Matches the associated 6A."
+"Code Type" = "WORK / COM / DOC — see <strong>Code Type Values</strong>."
+"Code" = "The code. <strong>Must have a matching 8A</strong>."
+
+[desc.6D]
+_mult = "multiple per document"
+"Record Type" = "<code>6D</code>"
+"Document ID" = "Matches the associated 6A."
+"Document Name" = "Path-qualified file name of the attached file."
+"User ID" = "Staffer who attached it. <strong>8A</strong> staff record."
+"Attached Date" = "<code>YYYYMMDD</code>."
+"Text" = "Comments/notes."
+"Form Letter Attachment Flag" = "\"Y\" if the file is attached to a form letter <strong>and</strong> should be sent as part of the form-letter response."
+
+[desc.6E]
+_mult = "multiple per document"
+"Record Type" = "<code>6E</code>"
+"Document ID" = "Matches the associated 6A."
+"6E Sequence Number" = "Orders 6E records; required if Date (5) and Time (6) are NULL."
+"Text" = "Freeform comments/notes."
+"Date" = "<code>YYYYMMDD</code>."
+"Time" = "<code>HH:MM:SS</code>."
+"User ID" = "Staffer who entered it. <strong>8A</strong> staff record."
+
+[desc.6F]
+_mult = "multiple per document"
+"Record Type" = "<code>6F</code>"
+"Document ID" = "Matches the associated 6A."
+"Owned By" = "Owner/responsible staffer's User ID. <strong>8A</strong> staff record."
+
+[desc.7A]
+"Address line 1" = "Event address. Lines 1–4 are used as needed."
+"Address line 2" = "Continuation of the event address."
+"Address line 3" = "Continuation of the event address."
+"Address line 4" = "Continuation of the event address."
+_mult = "one per event"
+"Record Type" = "<code>7A</code>"
+"Event ID" = "Unique ID for the event."
+"Recurrence ID" = "If part of a recurring series, matches a 7H Recurrence ID; NULL otherwise. (Each event in a series is also provided individually as 7A–7F.)"
+"Event Description" = "Freeform."
+"Contact" = "Contact info for the requester/organizer (name, phone, etc.). <strong>Must have a matching 1A</strong>."
+"County" = "County the event takes place in."
+"Organization" = "Hosting organization."
+"Start Date" = "<code>YYYYMMDD</code>."
+"Start Time" = "<code>HH:MM:SS</code>, in the event's time zone."
+"End Date" = "<code>YYYYMMDD</code>."
+"End Time" = "<code>HH:MM:SS</code>, in the event's time zone."
+"Time Zone" = "EST, CST, MST, PST, etc. Default EST."
+"Location" = "e.g. the DC or state office."
+"Status" = "e.g. Pending, Approved, Tentative, Declined. <strong>Non-exhaustive — examples only, no closed list.</strong>"
+"Private Flag" = "\"Y\" if marked private."
+"Scheduled Date" = "When entered into the schedule <code>YYYYMMDD</code>."
+"Scheduled by" = "Entering staffer's User ID. <strong>8A</strong> staff record."
+"Revision Date" = "<code>YYYYMMDD</code>."
+"Revised By" = "Last-reviser's User ID. <strong>8A</strong> staff record."
+"State Code" = "2-letter."
+"Zip Code" = "<code>XXXXX-XXXX</code> / <code>XXXXX</code> / country zip."
+"Country" = "If international."
+
+[desc.7B]
+_mult = "multiple per event"
+"Record Type" = "<code>7B</code>"
+"Event ID" = "Matches the associated 7A."
+"Event Code" = "Subject/interest code. <strong>Must have a matching 8A</strong>."
+
+[desc.7C]
+_mult = "multiple per event"
+"Record Type" = "<code>7C</code>"
+"Event ID" = "Matches the associated 7A."
+"Participant Type" = "STAFF or PERSON — see <strong>Participant Type Values</strong>."
+"Participant ID" = "If STAFF: a User ID with a matching <strong>8A</strong> staff record. If PERSON: a Person ID with a matching <strong>1A</strong>."
+
+[desc.7D]
+_mult = "multiple per event"
+"Record Type" = "<code>7D</code>"
+"Event ID" = "Matches the associated 7A."
+"Document Name" = "For files <strong>not</strong> in the library: path-qualified location."
+"Document ID" = "For files <strong>in</strong> the library: matches a 6A Document ID."
+"User ID" = "Staffer who attached it. <strong>8A</strong> staff record."
+"Attached Date" = "<code>YYYYMMDD</code>."
+"Text" = "Comments/notes."
+
+[desc.7E]
+_mult = "multiple per event"
+"Record Type" = "<code>7E</code>"
+"Event ID" = "Matches the associated 7A."
+"7E Sequence Number" = "Orders 7E records; required if Date (5) and Time (6) are NULL."
+"Text" = "Freeform comments/notes."
+"Date" = "<code>YYYYMMDD</code>."
+"Time" = "<code>HH:MM:SS</code>."
+"User ID" = "Staffer who entered it. <strong>8A</strong> staff record."
+
+[desc.7F]
+_mult = "multiple per event"
+"Record Type" = "<code>7F</code>"
+"Event ID" = "Matches the associated 7A."
+"Workflow ID" = "Matches a 3A Workflow ID."
+
+[desc.7H]
+_mult = "one per series"
+"Record Type" = "<code>7H</code>"
+"Recurrence ID" = "Unique ID for the recurring series."
+"Start Series Date" = "First event date <code>YYYYMMDD</code>."
+"End Series Date" = "Last event date <code>YYYYMMDD</code> (NULL if no end date)."
+"Recurrence Type" = "DAILY, WEEKLY, MONTHLY, or YEARLY."
+"Recurrence Interval" = "Per the <strong>Recurrence Interval Schema</strong> (see enumerations)."
+
+[desc.7I]
+"Address line 1" = "Series address. Lines 1–4 are used as needed."
+"Address line 2" = "Continuation of the series address."
+"Address line 3" = "Continuation of the series address."
+"Address line 4" = "Continuation of the series address."
+_mult = "adjunct to 7H"
+_desc = "Mirrors 7A's descriptive fields for a series. Fields 3, 8, 10 are **Not used**."
+"Record Type" = "<code>7I</code>"
+"Recurrence ID" = "Matches the associated 7H."
+"Event Description" = "Freeform description of the series."
+"Contact" = "Requester/organizer contact info."
+"Start Time" = "<code>HH:MM:SS</code>, series time zone."
+"End Time" = "<code>HH:MM:SS</code>, series time zone."
+"Time Zone" = "EST, CST, MST, PST, etc. Default EST."
+"Status" = "Pending, Approved, Tentative, Declined. <strong>Non-exhaustive — examples only, no closed list.</strong>"
+"Private Flag" = "\"Y\" if private."
+"Scheduled Date" = "<code>YYYYMMDD</code>."
+"Scheduled by" = "User ID. <strong>8A</strong> staff record."
+"Revision Date" = "<code>YYYYMMDD</code>."
+"Revised By" = "User ID. <strong>8A</strong> staff record."
+
+[desc.7J]
+_mult = "multiple per series"
+"Record Type" = "<code>7J</code>"
+"Recurrence ID" = "Matches the associated 7H."
+"Event Code" = "Subject/interest code. <strong>Must have a matching 8A</strong>."
+
+[desc.7K]
+_mult = "multiple per series"
+"Record Type" = "<code>7K</code>"
+"Recurrence ID" = "Matches the associated 7H."
+"Participant Type" = "STAFF or PERSON — see <strong>Participant Type Values</strong>."
+"Participant ID" = "If STAFF: User ID with a matching <strong>8A</strong> staff record. If PERSON: Person ID with a matching <strong>1A</strong>."
+
+[desc.7L]
+_mult = "multiple per series"
+"Record Type" = "<code>7L</code>"
+"Recurrence ID" = "Matches the associated 7H."
+"Document Name" = "For files <strong>not</strong> in the library: path-qualified location."
+"Document ID" = "For files <strong>in</strong> the library: matches a 6A Document ID."
+"User ID" = "Staffer who attached it. <strong>8A</strong> staff record."
+"Attached Date" = "<code>YYYYMMDD</code>."
+"Text" = "Comments/notes."
+
+[desc.7M]
+_mult = "multiple per series"
+"Record Type" = "<code>7M</code>"
+"Recurrence ID" = "Matches the associated 7H."
+"7M Sequence Number" = "Orders 7M records; required if Date (5) and Time (6) are NULL."
+"Text" = "Freeform comments/notes."
+"Date" = "<code>YYYYMMDD</code>."
+"Time" = "<code>HH:MM:SS</code>."
+"User ID" = "Staffer who entered it. <strong>8A</strong> staff record."
+
+[desc.7N]
+_mult = "multiple per series"
+"Record Type" = "<code>7N</code>"
+"Recurrence ID" = "Matches the associated 7H."
+"Workflow ID" = "Matches a 3A Workflow ID."
+
+[desc.8A]
+_mult = "one per code/value"
+_desc = "Defines every code (and staff User ID) referenced anywhere else in the format. **This is the lookup hub.**"
+"Record Type" = "<code>8A</code>"
+"Code Type" = "The kind of code — see <strong>Code Type Values</strong> (WORK, PERS, COM, EVENT, DOC, STAFF)."
+"Code" = "The standard code used throughout the format (for STAFF, the staff User ID)."
+"Code Description" = "Description/value of the code (for STAFF, the staffer's name). If absent in source data, the code itself is repeated here."
+"Inactive Flag" = "\"Y\" if the code is inactive (used before, not currently assignable)."
+"User ID" = "Where applicable, the staffer associated with this code. <strong>8A</strong> staff record."
