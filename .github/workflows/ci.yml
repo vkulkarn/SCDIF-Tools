@@ -1,0 +1,104 @@
+# SCDIF Toolkit — Copyright (c) 2026 James Harnett
+# SPDX-License-Identifier: MIT
+#
+# Runs everything the repository can already verify about itself:
+#   1. the profile-inheritance test suite,
+#   2. the four check_profile.py gates (PDF, skill docs, self-consistency,
+#      sample export — the last skips on a public checkout),
+#   3. a generate -> validate round trip, asserting a note-clean result,
+#   4. the determinism guarantee: two generator runs with the same size and
+#      a pinned Congress window must be byte-identical,
+#   5. the defect-injection suite, when present (added in a later change;
+#      the step self-skips until then).
+#
+# Windows is in the matrix deliberately: the toolkit's cp1252 reasoning is
+# about what Windows-based CSS vendors emit, and validate.py's backslash
+# path handling otherwise has no automated coverage.
+
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python: ["3.11", "3.12", "3.13"]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+
+      - name: Profile inheritance tests
+        run: python profiles/test_profiles.py
+
+      - name: Profile gates (PDF, skill docs, self-consistency)
+        run: python profiles/check_profile.py
+
+      - name: Generate synthetic dataset (pinned Congress window)
+        working-directory: synthetic_data
+        run: python generate.py 100 --through-congress 118
+
+      - name: Validate the generated dataset
+        working-directory: synthetic_data
+        shell: bash
+        run: |
+          python validate.py | tee validate.log
+          grep -q "0 ERROR(s), 0 WARNING(s)" validate.log
+
+      - name: Determinism — same inputs must be byte-identical
+        working-directory: synthetic_data
+        shell: bash
+        run: |
+          python - <<'EOF'
+          import hashlib, os
+          def digest():
+              h = hashlib.sha256()
+              for base in ("data", "documents"):
+                  for root, dirs, files in os.walk(base):
+                      dirs.sort()
+                      for f in sorted(files):
+                          p = os.path.join(root, f)
+                          h.update(p.replace(os.sep, "/").encode())
+                          h.update(open(p, "rb").read())
+              return h.hexdigest()
+          open("first.sha", "w").write(digest())
+          EOF
+          python generate.py 100 --through-congress 118
+          python - <<'EOF'
+          import hashlib, os, sys
+          def digest():
+              h = hashlib.sha256()
+              for base in ("data", "documents"):
+                  for root, dirs, files in os.walk(base):
+                      dirs.sort()
+                      for f in sorted(files):
+                          p = os.path.join(root, f)
+                          h.update(p.replace(os.sep, "/").encode())
+                          h.update(open(p, "rb").read())
+              return h.hexdigest()
+          first = open("first.sha").read()
+          second = digest()
+          if first != second:
+              sys.exit("generator output is not deterministic:\n  %s\n  %s"
+                       % (first, second))
+          print("byte-identical across runs: " + second[:16])
+          EOF
+
+      - name: Defect-injection suite (self-skips until the suite lands)
+        working-directory: synthetic_data
+        shell: bash
+        run: |
+          if [ -f test_validator.py ]; then
+            python test_validator.py
+          else
+            echo "test_validator.py not present yet - skipping"
+          fi
