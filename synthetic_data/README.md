@@ -13,7 +13,7 @@ library's TOML reader, added in 3.11 — which is what lets the profiles be TOML
 without a `pip install`. The scripts check the version at startup and say so
 plainly rather than failing on an import.
 
-The three files:
+The two scripts:
 
 <table>
 <thead>
@@ -53,6 +53,8 @@ Every field declares a **role** — `pk`, `ref`, `staff`, `code`, `path`, `date`
 `enum`, `flag`, `text`, … — so rules are expressed as "the field named
 *Household ID*" rather than "field 18 of 2A". Inserting or removing a column
 no longer disturbs anything else.
+
+> **Note:** `tn-sample-spec` and `tn-sample-export` describe the private sample dataset this toolkit was originally built against. Because that sample is not the author's to distribute, those two profiles live in a private companion repository and are not part of this public checkout — the test suite and `check_profile.py` skip the gates that need them. Everything else here runs without them.
 
 A vendor profile declares only its differences:
 
